@@ -13,19 +13,19 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Keep maintainer-only files out of the public repository
         if: github.repository == '100xopensource/100x-credit-monitoring'
         run: |
           found=0
-          for p in STAGING_SYNC.md .staging .github/workflows/port-to-production.yml .github/workflows/sync-from-production.yml; do
+          for p in STAGING_SYNC.md .staging .github/workflows/port-to-production.yml .github/workflows/sync-from-production.yml .github/workflows/port-from-shared-dev.yml .github/workflows/pr-evidence.yml .github/workflows/demo-refresh.yml; do
             if [ -e "$p" ]; then
               echo "::error file=$p::$p is a maintainer-only file and must not be published here."
               found=1
             fi
           done
           exit $found
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
           cache: pip
