@@ -36,13 +36,21 @@
       "end_markets": [
         {
           "market": "<industry / vertical served>",
-          "exposure": "<approx % of revenue or qualitative>",
-          "demand_drivers": "<what drives demand in this market>"
+          "exposure": "<qualitative only: what the company sells into this market. Do not type a percentage; the run works each segment's share out every month from the customer-level detail file>",
+          "demand_drivers": "<what drives demand in this market>",
+          "customers": ["<each customer in this market, named exactly as the customer-level detail file (borrower-config detail_files.customers) prints it>"]
         }
       ],
       "customers": {
         "profile": "<who buys — enterprise | SMB | consumer | government | channel / distributor>",
         "concentration": "<top customer % and top-5/10 % of revenue, if known>",
+        "concentration_figures": {
+          "_note": "OPTIONAL. The concentration above as figures, copied from the underwriting memo, for a borrower that sends no customer-level detail file: the Company card draws them as a bar. Shares are decimals (0.41 for 41%). largest_is_max: true when the document gives a ceiling ('none above 12%') rather than the largest customer's share. basis: the period the figures describe (FY2024). Leave the block out when the memo gives no figures.",
+          "top5_share": null,
+          "largest_share": null,
+          "largest_is_max": false,
+          "basis": ""
+        },
         "stickiness": "<contracted vs at-will; switching costs; churn / retention>",
         "source": "",
         "source_tier": "internal-underwriting | management-prepared | corroborated"
@@ -82,20 +90,58 @@
       "working_capital_profile": "<cash-conversion characteristics — how it bills and collects (DSO), pays suppliers (DPO), carries inventory (DIO); why AR / AP / inventory behave as they do — used to read the AP/AR aging module>"
     },
     "facility": {
-      "instrument": "<e.g. senior secured term loan / revolver / delayed-draw term loan>",
+      "_note": "The memo's Key terms card prints one row for each field below. A blank field prints \"not on file in the deal file\", even when the signed documents set that term. So fill every field, in one of three states: (1) the value a document on file states, with its term_sources entry; (2) \"None.\" only when an executed document says the deal has no such term, cited in term_sources with its line; (3) \"not stated in the documents on file\" in every other case. A document's silence is not \"None.\": the memo prints \"None.\" only with an executed source behind it. Write labels in the documents' own words. An estimate you work out yourself is a term_sources entry of kind estimate with its basis, never a contractual term: the field reads \"not stated in the documents on file\" and the memo shows the estimate only in the row's box.",
+      "instrument": "<the facility as the documents name it, in their own words (e.g. the agreement's title or its definition of the facility); never a category the documents do not use>",
       "commitment_usd": 0,
       "funded_usd": 0,
-      "draw_structure": "<single advance | multi-draw | revolver>",
+      "draw_structure": "<how it was or may be drawn, as the documents say it (one advance at closing, delayed draws, a revolver)>",
       "close_date": "YYYY-MM",
       "maturity_date": "YYYY-MM-DD",
-      "interest_rate": "<reference index + margin; cash/PIK split>",
-      "oid": "<original issue discount, if any>",
+      "borrowers": "<every named borrower, as the agreement's parties clause names them>",
+      "lenders_and_agent": "<each lender of record and the administrative agent, as the parties clause and any signed assignment name them; say who the compliance certificates are addressed to>",
+      "interest_rate": "<the cash part only: reference index, margin, any floor, and the pricing grid that moves it>",
+      "rate_line": "<OPTIONAL: the rate and amortization in one short line for the capital structure card, e.g. SOFR + 6.25%, 2.00% floor · 0.60% monthly amortization; the card adds the maturity>",
+      "pik_rate": "<the PIK part, in this field and not inside interest_rate, because the card prints it as its own row. Name each part with the document that sets it, then the combined rate: a fee letter can add PIK on top of the agreement's own rate rather than replace it (e.g. the agreement's own PIK plus an added PIK to the agent under the fee letter, given as their sum). Say how it capitalizes. A PIK that accrues only on a condition states the condition. A facility an executed document says has no PIK says \"None.\", cited; with no document saying either, \"not stated in the documents on file\".>",
+      "amortization": "<the instalment, the balance it is a percentage of, when it starts, and any interest-only period>",
+      "oid": "<original issue discount as a document states it; \"None.\" only when an executed document says there is none; else \"not stated in the documents on file\">",
       "fees": {
         "<fee name>": "<terms>"
       },
-      "equity_kicker": "<warrant / penny-warrant coverage, or none>",
+      "prepayment": "<lockout, make-whole, and each call-protection step with its dates or month numbers>",
+      "ecf_sweep": "<the excess-cash-flow sweep percentage, what makes it step down, and when it is first tested; \"None.\" only when an executed document says there is none; else \"not stated in the documents on file\">",
+      "equity_kicker": "<warrant / penny-warrant coverage as a document states it; \"None.\" only when an executed document says there is none; else \"not stated in the documents on file\">",
       "security": "<lien position, guarantees, controlled accounts>",
-      "source": "<document(s) each figure was drawn from>"
+      "borrowing_base": "<advance rates, eligibility rules and the reporting the base rests on; \"None.\" only when an executed document says the loan has none; else \"not stated in the documents on file\">",
+      "security_package": {
+        "_comment": "OPTIONAL: the same security in parts, for the capital structure card's Security package. Without it the card prints the security sentence.",
+        "lien": "<e.g. First priority on substantially all personal property>",
+        "guarantor": "<the guarantor entity, or empty>",
+        "collateral": ["<one asset class per item, short; intellectual property as one item, e.g. Intellectual property (MARK and MARK marks, domains)>"],
+        "account_control": "<controlled accounts, e.g. Bank: operating account …1842, payroll account …7710>",
+        "documents": [{"name": "<executed security document>", "effective": "YYYY-MM-DD"}]
+      },
+      "source": "<document(s) each figure was drawn from>",
+      "key_terms_card": {
+        "_note": "Optional. How the memo's Key terms card lays the terms out. Write each value in a few words, as the executed documents state it; `terms` names the keys above the value was read from, and the card cites their `term_sources` the same way as their rows. Leave out a term the documents do not state. Without this block the card prints one row per field above.",
+        "strip": [{"label": "<e.g. Facility>", "value": "<e.g. $65.4M>", "note": "<a grey line under it>", "terms": ["commitment_usd"]}],
+        "groups": [{"title": "<Facility and repayment | Parties | Pricing and fees | Security and covenants>", "rows": [{"label": "<term>", "value": "<short value>", "sub": "<a grey line under it>", "terms": ["<key>"]}, {"label": "Closing fees", "value": "<total>", "terms": ["fees"], "fees": [{"name": "<fee>", "amount": 0}], "total": 0, "total_note": "<what the total is and how it was paid>"}, {"label": "Financial covenant", "value": "<the covenant's name>", "sub": "Threshold and this month's result on the", "link": "#sec-covenant"}]}],
+        "sources": [{"name": "<document name>", "path": "<source:... path, for a link>"}]
+      },
+      "term_sources_note": "Where each term above was read, keyed by the term's key (commitment_usd, funded_usd, instrument, draw_structure, maturity_date, security, fees ...; the Sponsor row's key is sponsor). A list with one entry per document that states the term, so the memo can rank them. `document` is the file's source: path. `kind` is one of amendment (a later executed amendment, waiver or consent), separate_agreement (a separate executed agreement on that subject: a guaranty and security or suretyship agreement for collateral, a fee letter for fees), credit_agreement, closing_document (funds flow, sources and uses, closing capitalization, funding request), deal_memo (IC memo, term sheet, management presentation), estimate (your own working, with `basis` saying how you worked it out, and `document` the workbook it came from). `dated` is the date the document took effect, YYYY-MM-DD. `value` is what THIS document says, in its own words. `component` names the part of the term this document states when documents state different parts that layer rather than conflict (a fee letter's fee types and a sources and uses' closing fees; the agreement's PIK and a fee letter's added agent PIK): precedence decides only between documents stating the same part, and the memo joins the parts. Then the place: for a PDF or Word file `page` (its place in the file, the first page 1, never the number printed on it), `section` (the clause as the document numbers it) and `quote` (the line, word for word); for a workbook `sheet`, `cells` and `quote`. Write the top-ranked document's value into the field above. The memo shows the top-ranked document's value (borrower-config term_source_precedence, else the default order above), cites it, and lists the others in the row's box, flagging any that disagree. A term no document states gets no entry.",
+      "term_sources": {
+        "maturity_date": [
+          {"document": "<source:... path>", "kind": "credit_agreement", "dated": "YYYY-MM-DD", "value": "<what this document says>", "page": "<the page's place in the PDF, a whole number from 1>", "section": "<the clause number the document uses, e.g. 2.1(a)>", "quote": "<the line the term was read from, word for word>"}
+        ],
+        "funded_usd": [
+          {"document": "<source:... path to the workbook>", "kind": "closing_document", "value": 0, "sheet": "<sheet name>", "cells": "<e.g. B5>", "quote": "<the row label and amount as the sheet shows them>"}
+        ]
+      }
+    },
+    "sponsor_equity_at_close": {
+      "_comment": "OPTIONAL: the sponsor's equity at closing, for one line beside the capital structure. Leave out when the documents state none.",
+      "amount_usd": 0,
+      "uses": [{"use": "<what it did, as a verb phrase, e.g. paid the closing fees>", "label": "<the same as a noun, e.g. closing fees>", "amount_usd": 0}],
+      "sources": ["<document that states it, e.g. Final IC Memo>"]
     },
     "credit_thesis": [
       {

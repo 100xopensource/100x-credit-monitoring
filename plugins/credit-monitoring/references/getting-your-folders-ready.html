@@ -6,155 +6,670 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Getting your folders ready</title>
+<link data-os-fonts rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap">
+<style data-os-css>
+/* os.css v0.1.2 - OS design system, copied in whole. Do not edit it here; change the design system and copy it in again. */
+/* ==========================================================================
+   OS design system - tokens
+   Base: shadcn/ui zinc, Geist + Geist Mono,
+   radius 8px, light and dark. Added: four status tones, indigo brand.
+   Dark mode follows the OS unless the page sets <html data-theme="light|dark">.
+   ========================================================================== */
+:root{
+  color-scheme:light;
+  /* shadcn zinc */
+  --background:#ffffff;--foreground:#09090b;
+  --card:#ffffff;--card-foreground:#09090b;
+  --popover:#ffffff;--popover-foreground:#09090b;
+  --primary:#18181b;--primary-foreground:#fafafa;
+  --secondary:#f4f4f5;--secondary-foreground:#18181b;
+  --muted:#f4f4f5;--muted-foreground:#71717a;
+  --accent:#f4f4f5;--accent-foreground:#18181b;   /* neutral hover surface, as in shadcn */
+  --border:#e4e4e7;--input:#e4e4e7;--border-strong:#d4d4d8;
+  --overlay:rgba(9,9,11,.4);
+  /* masthead (element 16): a dark band in both modes */
+  --masthead:#18181b;--masthead-foreground:#fafafa;--masthead-border:#18181b;
+
+  /* brand: indigo #7B5CF5 for links, focus rings, selected tabs and toggles */
+  --brand:#7B5CF5;          /* rings, selected edges, chart accent */
+  --brand-ink:#6D4AEF;      /* link text and solid fills under white text (5.4:1 on white) */
+  --brand-foreground:#ffffff;
+  --brand-soft:#EDE9FB;     /* selected wash, traced cell */
+  --ring:var(--brand);
+  --link:var(--brand-ink);
+
+  /* status tones: pages name their own words (breach, Major, high...) and pick a tone */
+  --danger:#dc2626;--danger-soft:#fef2f2;
+  --warning:#b45309;--warning-soft:#fffbeb;
+  --success:#15803d;--success-soft:#f0fdf4;
+  --info:#0369a1;--info-soft:#f0f9ff;        /* "to confirm": drawn with a dashed edge */
+  --neutral:#71717a;--neutral-soft:#f4f4f5;  /* missing, not tested */
+  --destructive:var(--danger);--destructive-soft:var(--danger-soft);
+
+  /* charts (shadcn zinc) */
+  --chart-1:#e76e50;--chart-2:#2a9d90;--chart-3:#274754;--chart-4:#e8c468;--chart-5:#f4a462;
+  --chart-mono-1:#27272a;--chart-mono-2:#a1a1aa;--chart-grid:#e4e4e7;
+
+  /* file kinds */
+  --file-xlsx:#1d7044;--file-pdf:#c2362b;--file-docx:#2b5797;--file-csv:#0f766e;--file-pptx:#c2410c;
+
+  /* type */
+  --font:"Geist",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --text-xs:11px;--text-sm:12px;--text-base:14px;--text-md:15px;--text-lg:18px;--text-section:22px;--text-xl:24px;--text-fig:26px;--text-fig-lg:34px;
+
+  /* shape */
+  --radius:.5rem;                         /* 8px */
+  --radius-sm:calc(var(--radius) - 4px);  /* 4px: cells, chips in grids */
+  --radius-md:calc(var(--radius) - 2px);  /* 6px: buttons, inputs */
+  --radius-lg:calc(var(--radius) + 4px);  /* 12px: cards, tables, tiles */
+  --radius-pill:999px;
+  --shadow-sm:0 1px 2px rgba(0,0,0,.08);
+  --shadow-md:0 4px 12px rgba(0,0,0,.12);
+  --shadow-sheet:-8px 0 30px rgba(0,0,0,.12);
+
+  /* motion */
+  --ease:cubic-bezier(.2,0,0,1);--dur:150ms;
+
+  --chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+/* Dark: the OS setting, unless the page forces light */
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  color-scheme:dark;
+  --background:#09090b;--foreground:#fafafa;
+  --card:#0c0c0e;--card-foreground:#fafafa;
+  --popover:#0c0c0e;--popover-foreground:#fafafa;
+  --primary:#fafafa;--primary-foreground:#18181b;
+  --secondary:#27272a;--secondary-foreground:#fafafa;
+  --muted:#27272a;--muted-foreground:#a1a1aa;
+  --accent:#27272a;--accent-foreground:#fafafa;
+  --border:#27272a;--input:#27272a;--border-strong:#3f3f46;
+  --overlay:rgba(0,0,0,.6);
+  --masthead:#18181b;--masthead-foreground:#fafafa;--masthead-border:#3f3f46;
+  --brand:#9A82F7;--brand-ink:#A996F8;--brand-foreground:#0c0a1f;--brand-soft:#221a45;
+  --danger:#f87171;--danger-soft:#2a1213;
+  --warning:#fbbf24;--warning-soft:#271d07;
+  --success:#4ade80;--success-soft:#0b2414;
+  --info:#38bdf8;--info-soft:#082030;
+  --neutral:#a1a1aa;--neutral-soft:#27272a;
+  --chart-1:#2662d9;--chart-2:#2eb88a;--chart-3:#e88c30;--chart-4:#af57db;--chart-5:#e23670;
+  --chart-mono-1:#e4e4e7;--chart-mono-2:#71717a;--chart-grid:#27272a;
+  --file-xlsx:#4ade80;--file-pdf:#f87171;--file-docx:#60a5fa;--file-csv:#2dd4bf;--file-pptx:#fb923c;
+  --shadow-sm:0 1px 2px rgba(0,0,0,.4);--shadow-md:0 4px 12px rgba(0,0,0,.5);--shadow-sheet:-8px 0 30px rgba(0,0,0,.5);
+  --chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a1a1aa' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}}
+/* Dark: forced by the page's theme switch (same values as above) */
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --background:#09090b;--foreground:#fafafa;
+  --card:#0c0c0e;--card-foreground:#fafafa;
+  --popover:#0c0c0e;--popover-foreground:#fafafa;
+  --primary:#fafafa;--primary-foreground:#18181b;
+  --secondary:#27272a;--secondary-foreground:#fafafa;
+  --muted:#27272a;--muted-foreground:#a1a1aa;
+  --accent:#27272a;--accent-foreground:#fafafa;
+  --border:#27272a;--input:#27272a;--border-strong:#3f3f46;
+  --overlay:rgba(0,0,0,.6);
+  --masthead:#18181b;--masthead-foreground:#fafafa;--masthead-border:#3f3f46;
+  --brand:#9A82F7;--brand-ink:#A996F8;--brand-foreground:#0c0a1f;--brand-soft:#221a45;
+  --danger:#f87171;--danger-soft:#2a1213;
+  --warning:#fbbf24;--warning-soft:#271d07;
+  --success:#4ade80;--success-soft:#0b2414;
+  --info:#38bdf8;--info-soft:#082030;
+  --neutral:#a1a1aa;--neutral-soft:#27272a;
+  --chart-1:#2662d9;--chart-2:#2eb88a;--chart-3:#e88c30;--chart-4:#af57db;--chart-5:#e23670;
+  --chart-mono-1:#e4e4e7;--chart-mono-2:#71717a;--chart-grid:#27272a;
+  --file-xlsx:#4ade80;--file-pdf:#f87171;--file-docx:#60a5fa;--file-csv:#2dd4bf;--file-pptx:#fb923c;
+  --shadow-sm:0 1px 2px rgba(0,0,0,.4);--shadow-md:0 4px 12px rgba(0,0,0,.5);--shadow-sheet:-8px 0 30px rgba(0,0,0,.5);
+  --chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a1a1aa' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+/* ==========================================================================
+   OS design system - base and shadcn components
+   Class names follow shadcn's component names. No build step, no Tailwind.
+   ========================================================================== */
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--background);color:var(--foreground);font-family:var(--font);font-size:var(--text-base);line-height:1.5;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+img,svg{max-width:100%}
+h1,h2,h3,h4{margin:0;font-weight:600;letter-spacing:-.01em;line-height:1.25}
+h1{font-size:var(--text-xl);letter-spacing:-.02em}
+h2{font-size:var(--text-lg)}
+h2.section{font-size:var(--text-section);letter-spacing:-.02em}
+h3{font-size:var(--text-md)}
+h4{font-size:13px}
+p{margin:0}
+a{color:var(--link);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px;font-weight:500}
+a:hover{text-decoration-thickness:2px}
+code,kbd,pre,.mono{font-family:var(--mono);font-size:var(--text-sm)}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+::selection{background:var(--brand-soft)}
+[hidden]{display:none!important}
+.num,.tabular{font-variant-numeric:tabular-nums}
+.muted{color:var(--muted-foreground)}
+.small{font-size:13px}.xs{font-size:var(--text-sm)}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.stack{display:grid;gap:8px}
+.spacer{flex:1}
+.wrap{max-width:1200px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.fig{font-size:var(--text-fig);font-weight:600;letter-spacing:-.02em;line-height:1.15;font-variant-numeric:tabular-nums}
+.fig-lg{font-size:var(--text-fig-lg);font-weight:600;letter-spacing:-.02em;line-height:1.05;font-variant-numeric:tabular-nums}
+.fig-sm{font-size:20px;font-weight:600;letter-spacing:-.01em;line-height:1.15;font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* ---------- Button ---------- */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 14px;border-radius:var(--radius-md);border:1px solid transparent;background:var(--primary);color:var(--primary-foreground);font-weight:500;font-size:var(--text-base);white-space:nowrap;text-decoration:none;transition:background var(--dur) var(--ease),opacity var(--dur) var(--ease)}
+.btn:hover{opacity:.9}
+.btn.outline{background:var(--background);color:var(--foreground);border-color:var(--input)}
+.btn.outline:hover,.btn.ghost:hover{background:var(--accent);opacity:1}
+.btn.secondary{background:var(--secondary);color:var(--secondary-foreground)}
+.btn.ghost{background:transparent;color:var(--foreground)}
+.btn.destructive{background:var(--danger);color:#fff}
+.btn.brand{background:var(--brand-ink);color:var(--brand-foreground)}
+.btn.link{background:none;color:var(--link);padding:0;height:auto;text-decoration:underline;text-underline-offset:3px}
+.btn.sm{height:30px;padding:0 10px;font-size:13px}
+.btn.lg{height:40px;padding:0 20px}
+.btn.icon{width:36px;padding:0}
+.btn.icon.sm{width:30px}
+.btn:disabled,.btn[aria-disabled="true"]{opacity:.5;cursor:not-allowed}
+.btn:focus-visible{outline:none;border-color:var(--ring);box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 50%,transparent)}
+.btn svg{width:16px;height:16px;flex:none}
+
+/* ---------- Badge (neutral). Status badges are .pill (element 1) ---------- */
+.badge{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);border-radius:var(--radius-pill);padding:1px 8px;font-size:var(--text-sm);font-weight:500;line-height:20px;white-space:nowrap}
+.badge.solid{background:var(--primary);color:var(--primary-foreground);border-color:transparent}
+.badge.secondary{background:var(--secondary);border-color:transparent}
+.badge.brand{background:var(--brand-soft);color:var(--brand-ink);border-color:transparent}
+
+/* ---------- Card ---------- */
+.card{background:var(--card);color:var(--card-foreground);border:1px solid var(--border);border-radius:var(--radius-lg);min-width:0}
+.card-header{padding:20px 20px 0;display:grid;gap:2px}
+.card-header h3{font-size:var(--text-md)}
+.card-header p,.card-description{color:var(--muted-foreground);font-size:13px}
+.card-content{padding:16px 20px 20px}
+.card-footer{padding:0 20px 20px;display:flex;gap:8px;align-items:center}
+
+/* ---------- Tabs: segmented (default) and underline ---------- */
+.tabs{display:inline-flex;gap:2px;background:var(--muted);border-radius:var(--radius);padding:4px;max-width:100%;overflow-x:auto}
+.tabs>[role="tab"],.tabs>a,.tabs>button{border:0;background:none;padding:5px 12px;border-radius:var(--radius-md);color:var(--muted-foreground);font-weight:500;text-decoration:none;white-space:nowrap;display:inline-flex;gap:6px;align-items:center}
+.tabs>[aria-selected="true"]{background:var(--background);color:var(--brand-ink);box-shadow:var(--shadow-sm)}
+.tabs.underline{background:none;padding:0;gap:16px;border-bottom:1px solid var(--border);border-radius:0;display:flex}
+.tabs.underline>[role="tab"],.tabs.underline>a,.tabs.underline>button{padding:8px 0;border-radius:0}
+.tabs.underline>[aria-selected="true"]{background:none;box-shadow:inset 0 -2px 0 var(--brand)}
+.tabs .count{font-size:var(--text-xs);background:var(--danger);color:#fff;border-radius:var(--radius-pill);padding:0 6px;line-height:16px}
+
+/* ---------- Toggle group (segmented) ---------- */
+.seg{display:inline-flex;background:var(--muted);border-radius:var(--radius-md);padding:3px;gap:2px}
+.seg>button{border:0;background:none;height:28px;padding:0 10px;border-radius:calc(var(--radius) - 4px);color:var(--muted-foreground);font-weight:500;display:inline-flex;gap:6px;align-items:center}
+.seg>button[aria-pressed="true"]{background:var(--brand-ink);color:var(--brand-foreground)}
+
+/* ---------- Inputs ---------- */
+.input{height:36px;border:1px solid var(--input);border-radius:var(--radius-md);background:var(--background);padding:0 12px;min-width:0}
+.input::placeholder{color:var(--muted-foreground)}
+.input:focus-visible{outline:none;border-color:var(--ring);box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 50%,transparent)}
+textarea.input{height:auto;padding:8px 12px;width:100%;resize:vertical}
+select.input{-webkit-appearance:none;appearance:none;padding:0 32px 0 12px;background-image:var(--chevron);background-position:right 10px center;background-size:16px 16px;background-repeat:no-repeat}
+.label{font-size:13px;font-weight:500}
+.field{display:grid;gap:6px}
+.field .hint{font-size:var(--text-sm);color:var(--muted-foreground)}
+
+/* ---------- Switch ---------- */
+.switch{appearance:none;-webkit-appearance:none;width:36px;height:20px;border-radius:var(--radius-pill);background:var(--input);position:relative;margin:0;cursor:pointer;transition:background var(--dur) var(--ease)}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--background);box-shadow:var(--shadow-sm);transition:transform var(--dur) var(--ease)}
+.switch:checked{background:var(--brand-ink)}
+.switch:checked::after{transform:translateX(16px)}
+
+/* ---------- Table ---------- */
+.table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--card)}
+.table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.table th,.table td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--border);white-space:nowrap}
+.table th{font-weight:500;color:var(--muted-foreground);font-size:13px;height:40px}
+.table tbody tr:hover{background:color-mix(in srgb,var(--muted) 50%,transparent)}
+.table tbody tr:last-child td{border-bottom:0}
+.table .r{text-align:right}
+
+/* ---------- Breadcrumb ---------- */
+.crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--muted-foreground);font-size:var(--text-base);list-style:none;margin:0;padding:0}
+.crumbs li+li::before{content:"/";margin-right:6px;color:var(--border-strong)}
+.crumbs a{color:inherit;text-decoration:none;font-weight:400}
+.crumbs a:hover{color:var(--foreground)}
+.crumbs [aria-current="page"]{color:var(--foreground);font-weight:500}
+
+/* ---------- Alert (neutral). Tinted callouts are .callout (element 3) ---------- */
+.alert{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px;background:var(--card)}
+.alert>svg{grid-row:span 2;width:16px;height:16px;margin-top:2px}
+.alert b{font-weight:500}
+.alert p{color:var(--muted-foreground);font-size:13px}
+
+/* ---------- Tooltip and popover: a white bordered card ---------- */
+.popover{background:var(--popover);color:var(--popover-foreground);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-md);padding:10px 12px;font-size:var(--text-sm);display:grid;gap:4px;z-index:40}
+.tooltip{position:absolute;pointer-events:none;background:var(--popover);color:var(--popover-foreground);border:1px solid var(--border);border-radius:var(--radius-md);box-shadow:var(--shadow-md);padding:6px 10px;font-size:var(--text-sm);white-space:nowrap;z-index:40;font-variant-numeric:tabular-nums}
+
+/* ---------- Sheet and dialog ---------- */
+.overlay{position:fixed;inset:0;background:var(--overlay);z-index:50}
+.sheet{position:fixed;top:0;right:0;bottom:0;width:min(560px,100vw);background:var(--background);border-left:1px solid var(--border);z-index:51;overflow-y:auto;padding:calc(20px + env(safe-area-inset-top,0px)) max(20px,env(safe-area-inset-right,0px)) calc(32px + env(safe-area-inset-bottom,0px)) 20px;box-shadow:var(--shadow-sheet);animation:os-slide .2s var(--ease)}
+.sheet .close{position:absolute;top:calc(14px + env(safe-area-inset-top,0px));right:max(14px,env(safe-area-inset-right,0px))}
+.dialog{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(480px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;background:var(--background);border:1px solid var(--border);border-radius:var(--radius-lg);box-shadow:var(--shadow-md);padding:24px;z-index:51;display:grid;gap:12px}
+@keyframes os-slide{from{transform:translateX(24px);opacity:.6}}
+
+/* ---------- Toast ---------- */
+.toast{position:fixed;bottom:calc(20px + env(safe-area-inset-bottom,0px));right:max(20px,env(safe-area-inset-right,0px));background:var(--primary);color:var(--primary-foreground);padding:10px 14px;border-radius:var(--radius);font-weight:500;z-index:60;box-shadow:var(--shadow-md)}
+
+/* ---------- Progress, skeleton, separator, kbd, empty ---------- */
+.progress{height:6px;border-radius:var(--radius-pill);background:var(--muted);overflow:hidden}
+.progress>i{display:block;height:100%;border-radius:inherit;background:var(--primary)}
+.skeleton{background:var(--muted);border-radius:var(--radius-md);animation:os-pulse 1.6s ease-in-out infinite}
+@keyframes os-pulse{50%{opacity:.5}}
+.separator{height:1px;background:var(--border);border:0;margin:16px 0}
+kbd,.kbd{display:inline-flex;align-items:center;height:20px;padding:0 6px;border:1px solid var(--border);border-bottom-width:2px;border-radius:var(--radius-sm);background:var(--muted);font-size:var(--text-xs);color:var(--muted-foreground)}
+.empty{border:1px dashed var(--border);border-radius:var(--radius-lg);padding:32px 16px;text-align:center;color:var(--muted-foreground);display:grid;gap:8px;justify-items:center}
+
+/* ==========================================================================
+   OS design system - the 29 elements shadcn does not have
+   Numbered as on the options page. Status colour comes from data-tone:
+   danger | warning | success | info | neutral. Each page names its own words.
+   ========================================================================== */
+
+/* tone plumbing: any element with data-tone gets --tone and --tone-soft */
+[data-tone]{--tone:var(--neutral);--tone-soft:var(--neutral-soft)}
+[data-tone="danger"]{--tone:var(--danger);--tone-soft:var(--danger-soft)}
+[data-tone="warning"]{--tone:var(--warning);--tone-soft:var(--warning-soft)}
+[data-tone="success"]{--tone:var(--success);--tone-soft:var(--success-soft)}
+[data-tone="info"]{--tone:var(--info);--tone-soft:var(--info-soft)}
+
+/* 1. Status pill: glyph and word, never colour alone */
+.pill{display:inline-flex;align-items:center;gap:4px;border:1px solid transparent;border-radius:var(--radius-pill);padding:1px 8px;font-size:var(--text-sm);font-weight:500;line-height:20px;white-space:nowrap;background:var(--tone-soft,var(--neutral-soft));color:var(--tone,var(--neutral))}
+.pill::before{font-size:10px;line-height:1}
+.pill[data-tone="danger"]::before{content:"\25B2"}
+.pill[data-tone="warning"]::before{content:"\25B3"}
+.pill[data-tone="success"]::before{content:"\2713";font-size:12px}
+.pill[data-tone="info"]{border:1px dashed currentColor;background:transparent}
+.pill[data-tone="info"]::before{content:"?";font-weight:700;font-size:11px}
+.pill[data-tone="neutral"]::before{content:"\25CC";font-size:12px}
+.pill.lg{font-size:13px;padding:2px 10px}
+.pill.plain::before{content:none}
+
+/* 2. Delta: coloured by whether the change is good or bad for the credit, never by sign alone */
+.delta{display:inline-flex;align-items:baseline;gap:3px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--muted-foreground)}
+.delta.good{color:var(--success)}
+.delta.bad{color:var(--danger)}
+.delta .g{font-size:.75em}
+
+/* 3. Callout: warning and info tones (shadcn Alert has neither) */
+.callout{display:flex;gap:8px;align-items:flex-start;border:1px solid color-mix(in srgb,var(--tone) 25%,transparent);background:var(--tone-soft);color:var(--tone);border-radius:var(--radius);padding:8px 12px;font-weight:500;font-size:13px}
+.callout[data-tone="info"]{border-style:dashed;border-color:var(--info)}
+.callout>svg{flex:none;width:16px;height:16px;margin-top:1px}
+.callout .body{color:var(--foreground);font-weight:400}
+
+/* 4. Figure trace: click a number for its calculation and source */
+.trace{all:unset;cursor:pointer;font:inherit;color:inherit;text-decoration:underline dotted var(--muted-foreground);text-underline-offset:4px;text-decoration-thickness:1.5px;border-radius:3px;font-variant-numeric:tabular-nums}
+.trace:hover{background:var(--muted);text-decoration-color:var(--foreground)}
+.trace[aria-expanded="true"]{background:var(--brand-soft);text-decoration-color:var(--brand)}
+.trace:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+svg .trace,svg text.trace{text-decoration:underline dotted;cursor:pointer}
+.trace-pop{position:absolute;min-width:240px;max-width:min(360px,calc(100vw - 32px))}
+.trace-pop .kv{display:flex;justify-content:space-between;gap:16px;font-variant-numeric:tabular-nums}
+.trace-pop .kv b{font-weight:600}
+.trace-pop .kv.total{border-top:1px solid var(--border);padding-top:4px;margin-top:2px}
+.trace-pop .src{color:var(--muted-foreground);margin-top:4px;display:flex;gap:6px;align-items:center}
+
+/* 5. Status edge: a coloured left edge on a card or row */
+.edge{border:1px solid var(--border);border-left:4px solid var(--tone,var(--neutral));border-radius:var(--radius);padding:10px 14px;background:var(--card);display:flex;justify-content:space-between;align-items:center;gap:8px}
+.edge[data-tone="info"]{border-left-style:dashed}
+.edge.top{border-left-width:1px;border-left-style:solid;border-top:3px solid var(--tone,var(--neutral))}
+
+/* 6. App top bar: one header for every page */
+.topbar{position:sticky;top:env(safe-area-inset-top,0px);z-index:30;background:color-mix(in srgb,var(--background) 88%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:1px solid var(--border)}
+.topbar .wrap{display:flex;align-items:center;gap:12px;height:56px}
+.topbar .brand-mark{display:flex;align-items:center;gap:10px;font-weight:600;text-decoration:none;color:inherit}
+.topbar .brand-mark img{height:28px;width:auto}
+.topbar .vsep{width:1px;height:20px;background:var(--border)}
+.topbar .crumbs{font-size:var(--text-base)}
+.topbar .actions{margin-left:auto;display:flex;gap:6px;align-items:center}
+.logo-dark{display:none}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .logo-light{display:none}:root:not([data-theme="light"]) .logo-dark{display:block}}
+:root[data-theme="dark"] .logo-light{display:none}
+:root[data-theme="dark"] .logo-dark{display:block}
+.topbar.inline{position:static;border:1px solid var(--border);border-radius:var(--radius);backdrop-filter:none}
+.topbar.inline .wrap{height:44px;padding:0 12px}
+
+/* 7. KPI tile: one figure, its label and its limit */
+.kpi{border:1px solid var(--border);border-radius:var(--radius-lg);padding:16px 18px;background:var(--card);display:grid;gap:4px;min-width:0}
+.kpi .label{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;color:var(--muted-foreground);font-weight:500}
+.kpi .value{font-size:var(--text-fig);font-weight:600;letter-spacing:-.02em;line-height:1.2;font-variant-numeric:tabular-nums}
+.kpi .sub{font-size:var(--text-sm);color:var(--muted-foreground)}
+.kpis{display:grid;gap:16px;grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:900px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* 8. Clickable chart: bars whose values open on click */
+.bars{display:flex;align-items:flex-end;gap:12px;height:120px;border-bottom:1px solid var(--border);padding:0 4px}
+.bars>button{all:unset;cursor:pointer;flex:1;max-width:56px;background:var(--chart-mono-2);border-radius:var(--radius-sm) var(--radius-sm) 0 0;transition:background var(--dur) var(--ease)}
+.bars>button.current{background:var(--brand)}
+.bars>button:hover{filter:brightness(1.08)}
+.bars>button[aria-pressed="true"]{outline:2px solid var(--foreground);outline-offset:2px}
+.bars>button:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.bar-labels{display:flex;gap:12px;padding:4px 4px 0;font-size:var(--text-sm);color:var(--muted-foreground)}
+.bar-labels>span{flex:1;max-width:56px;text-align:center}
+.readline{font-size:13px;color:var(--muted-foreground);min-height:20px;font-variant-numeric:tabular-nums}
+.readline b{color:var(--foreground);font-weight:600}
+.chart{width:100%;height:auto;display:block}
+.chart text{fill:var(--muted-foreground);font-family:var(--font);font-size:11px}
+
+/* 9. Spreadsheet grid: sticky letters, row numbers and labels; a traced cell lights */
+.xl{border:1px solid var(--border);border-radius:var(--radius);overflow:auto;max-height:280px;background:var(--card)}
+.xl table{border-collapse:separate;border-spacing:0;font-size:var(--text-sm);font-variant-numeric:tabular-nums}
+.xl th,.xl td{border-right:1px solid var(--border);border-bottom:1px solid var(--border);padding:4px 8px;white-space:nowrap;background:var(--card)}
+.xl thead th{position:sticky;top:0;z-index:2;background:var(--muted);color:var(--muted-foreground);font-weight:500;text-align:center}
+.xl tbody th{position:sticky;left:0;z-index:1;width:36px;min-width:36px;background:var(--muted);color:var(--muted-foreground);font-weight:500;text-align:center}
+.xl thead th:first-child{left:0;z-index:3;width:36px;min-width:36px}
+.xl thead th.lbl{position:sticky;left:36px;z-index:3}
+.xl td{text-align:right}
+.xl td.lbl{position:sticky;left:36px;z-index:1;text-align:left;font-weight:500;box-shadow:1px 0 0 var(--border)}
+.xl td.neg{color:var(--danger)}
+.xl td.hit{background:var(--brand-soft);box-shadow:inset 0 0 0 2px var(--brand)}
+.xl tbody tr:hover td{background:color-mix(in srgb,var(--muted) 60%,var(--card))}
+.xl tbody tr:hover td.hit{background:var(--brand-soft)}
+
+/* 10. Data table: sort, sticky header, status stripe on each row */
+.datatable{border:1px solid var(--border);border-radius:var(--radius-lg);overflow:auto;max-height:420px;background:var(--card)}
+.datatable table{width:100%;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
+.datatable th,.datatable td{padding:10px 14px;border-bottom:1px solid var(--border);text-align:left;white-space:nowrap}
+.datatable thead th{position:sticky;top:0;z-index:1;background:var(--card);color:var(--muted-foreground);font-weight:500;font-size:13px;padding:0}
+.datatable thead th>button{all:unset;cursor:pointer;display:flex;gap:4px;align-items:center;width:100%;box-sizing:border-box;padding:10px 14px}
+.datatable thead th.r>button{justify-content:flex-end}
+.datatable thead th>button::after{content:"\2195";opacity:.4;font-size:11px}
+.datatable thead th[aria-sort="ascending"]>button::after{content:"\2191";opacity:1}
+.datatable thead th[aria-sort="descending"]>button::after{content:"\2193";opacity:1}
+.datatable thead th>button:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}
+.datatable .r{text-align:right}
+.datatable tbody tr:last-child td{border-bottom:0}
+.datatable tbody tr:hover td{background:color-mix(in srgb,var(--muted) 50%,var(--card))}
+.datatable tbody tr[data-tone] td:first-child{box-shadow:inset 3px 0 0 var(--tone)}
+
+/* 11. File-type chip */
+.file{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;border:1px solid var(--border);border-radius:var(--radius-pill);padding:3px 10px 3px 4px;font-size:var(--text-sm);background:var(--background);color:var(--foreground);text-decoration:none;font-weight:400}
+.file .ext{flex:none;font-size:9.5px;font-weight:700;letter-spacing:.04em;border-radius:var(--radius-pill);padding:1px 6px;color:#fff;background:var(--muted-foreground)}
+:root[data-theme="dark"] .file .ext{color:#09090b}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .file .ext{color:#09090b}}
+.file[data-kind="xlsx"] .ext{background:var(--file-xlsx)}
+.file[data-kind="pdf"] .ext{background:var(--file-pdf)}
+.file[data-kind="docx"] .ext{background:var(--file-docx)}
+.file[data-kind="csv"] .ext{background:var(--file-csv)}
+.file[data-kind="pptx"] .ext{background:var(--file-pptx)}
+.file .name{font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+a.file:hover{background:var(--accent)}
+.files{display:grid;gap:6px;justify-items:start}
+
+/* 12. Facts list: labels and values in two columns */
+.facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 16px;margin:0;font-size:13px}
+.facts dt{color:var(--muted-foreground)}
+.facts dd{margin:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.facts.grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--border);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden}
+.facts.grid>div{background:var(--card);padding:10px 12px}
+.facts.grid dd{font-weight:500}
+@media (max-width:640px){.facts.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* 13. Source card: the file, the quote, the figure marked */
+.source{border:1px solid var(--border);border-radius:var(--radius);padding:14px;display:grid;gap:10px;background:var(--card)}
+.quote{margin:0;border-left:3px solid var(--border-strong);padding:8px 12px;background:var(--muted);border-radius:0 var(--radius-md) var(--radius-md) 0;font-family:var(--mono);font-size:12.5px;line-height:1.6;overflow-wrap:anywhere}
+.quote mark{background:color-mix(in srgb,var(--chart-4) 45%,transparent);color:inherit;border-radius:3px;padding:0 2px;font-weight:600}
+
+/* 14. Timeline: dated events in order */
+.timeline{list-style:none;margin:0;padding:0 0 0 16px;border-left:1px solid var(--border);margin-left:4px;display:grid;gap:12px}
+.timeline>li{position:relative;display:grid;grid-template-columns:96px minmax(0,1fr);gap:8px;font-size:13px}
+.timeline>li::before{content:"";position:absolute;left:-20px;top:7px;width:7px;height:7px;border-radius:50%;background:var(--tone,var(--primary))}
+.timeline time{color:var(--muted-foreground);font-variant-numeric:tabular-nums}
+.timeline>li.past{opacity:.6}
+@media (max-width:480px){.timeline>li{grid-template-columns:minmax(0,1fr);gap:0}}
+
+/* 15. Side rail: sections or records with the current one marked */
+.rail{display:grid;gap:1px;font-size:13px;border-left:1px solid var(--border);align-content:start}
+.rail>a,.rail>button{all:unset;cursor:pointer;display:flex;gap:8px;align-items:center;padding:5px 12px;color:var(--muted-foreground);border-radius:0 var(--radius-md) var(--radius-md) 0}
+.rail>a:hover,.rail>button:hover{color:var(--foreground);background:var(--muted)}
+.rail>[aria-current="true"],.rail>[aria-current="page"]{color:var(--foreground);font-weight:500;box-shadow:inset 2px 0 0 var(--brand)}
+.rail>*:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}
+.rail .dot{width:6px;height:6px;border-radius:50%;background:var(--tone,var(--neutral));flex:none}
+
+/* 16. Dark masthead: a dark band over the page head */
+.masthead{background:var(--masthead);color:var(--masthead-foreground);border:1px solid var(--masthead-border);border-radius:var(--radius-lg);padding:20px 24px;display:grid;gap:4px}
+.masthead .eyebrow{font-size:var(--text-sm);opacity:.7}
+.masthead h1{font-size:var(--text-xl)}
+.masthead .sub{opacity:.75;font-size:13px}
+.masthead.bleed{border-radius:0}
+
+/* 17. Headroom bar: room to the limit, both sides of zero */
+.headroom{display:grid;gap:6px;font-size:13px}
+.headroom .track{position:relative;height:10px;background:var(--muted);border-radius:var(--radius-sm)}
+.headroom .track::after{content:"";position:absolute;left:50%;top:-4px;bottom:-4px;width:1px;background:var(--foreground)}
+.headroom .fill{position:absolute;top:0;bottom:0;background:var(--tone,var(--neutral))}
+.headroom .fill.left{border-radius:var(--radius-sm) 0 0 var(--radius-sm)}
+.headroom .fill.right{border-radius:0 var(--radius-sm) var(--radius-sm) 0}
+.headroom .fill.over{background-image:repeating-linear-gradient(45deg,transparent 0 3px,rgba(255,255,255,.45) 3px 6px)}
+.headroom .scale{display:flex;justify-content:space-between;color:var(--muted-foreground);font-size:var(--text-sm);font-variant-numeric:tabular-nums}
+.headroom .scale b{color:var(--tone);font-weight:600}
+
+/* 18. Covenant chip strip: one chip per covenant; either/or tests indent under it */
+.covchips{display:grid;gap:6px;justify-items:start}
+.covchip{display:inline-flex;align-items:center;gap:6px;border:1.5px solid var(--tone,var(--border));border-radius:var(--radius-pill);padding:4px 12px;font-weight:500;font-size:13px;background:var(--card);color:var(--foreground);text-decoration:none}
+.covchip::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--tone,var(--neutral))}
+.covchip em{font-style:normal;color:var(--tone);font-weight:600}
+.covchip[data-tone="info"]{border-style:dashed}
+.covlegs{display:flex;flex-wrap:wrap;gap:6px;padding-left:20px}
+.covlegs .covchip{border-width:1px;font-size:var(--text-sm);padding:2px 10px}
+.covlegs .or{align-self:center;color:var(--muted-foreground);font-size:var(--text-sm)}
+
+/* 19. Sparkline: a small trend line in a cell or card */
+.spark{display:inline-flex;align-items:center;gap:10px}
+.spark svg{display:block;overflow:visible}
+.spark polyline{fill:none;stroke:var(--brand);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.spark circle{fill:var(--brand)}
+.spark .zero{stroke:var(--border-strong);stroke-dasharray:3 3;stroke-width:1}
+
+/* 20. Stacked share bar: parts of a whole with a described legend */
+.share{display:flex;height:12px;border-radius:var(--radius-pill);overflow:hidden;gap:2px}
+.share>i{display:block;height:100%}
+.legend{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px;font-size:13px}
+.legend>div{display:flex;gap:8px;align-items:flex-start}
+.legend i{width:10px;height:10px;border-radius:3px;flex:none;margin-top:5px}
+.legend b{font-weight:500;display:block}
+.legend span{color:var(--muted-foreground);font-size:var(--text-sm)}
+@media (max-width:640px){.legend{grid-template-columns:minmax(0,1fr)}}
+
+/* 21. Sheet tabs and cell readout */
+.sheet-tabs{display:flex;gap:2px;border-top:1px solid var(--border);font-size:var(--text-sm);overflow-x:auto}
+.sheet-tabs>button{all:unset;cursor:pointer;padding:6px 12px;color:var(--muted-foreground);white-space:nowrap}
+.sheet-tabs>button:hover{color:var(--foreground);background:var(--muted)}
+.sheet-tabs>button[aria-selected="true"]{color:var(--file-xlsx);box-shadow:inset 0 2px 0 var(--file-xlsx);font-weight:600;background:var(--card)}
+.sheet-tabs>button:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}
+.cell-readout{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;font-size:var(--text-sm);background:var(--muted);border-radius:var(--radius-md);padding:6px 10px;font-variant-numeric:tabular-nums}
+.cell-readout .ref{font-family:var(--mono);font-weight:600;border:1px solid var(--border-strong);border-radius:var(--radius-sm);padding:0 6px;background:var(--card)}
+.cell-readout .val{font-weight:600}
+
+/* 22. Record stepper: previous and next record, the current one named */
+.stepper{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);border-radius:var(--radius-md);padding:3px;background:var(--card);max-width:100%}
+.stepper .current{font-weight:500;padding:0 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.stepper .pos{color:var(--muted-foreground);font-size:var(--text-sm);padding-right:4px;font-variant-numeric:tabular-nums}
+
+/* 23. Pinned evidence box: a box pinned to a figure by a line */
+.pin{position:relative;min-height:96px}
+.pin>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.pin>svg line{stroke:var(--muted-foreground);stroke-width:1.5}
+.pin>svg circle{fill:var(--muted-foreground)}
+.pin .pin-fig{position:absolute;left:0;bottom:8px}
+.pin .pin-box{position:absolute;left:min(140px,40%);top:0;max-width:calc(100% - min(140px,40%));background:var(--popover);border:1px solid var(--border-strong);border-radius:var(--radius-md);box-shadow:var(--shadow-md);padding:8px 12px;font-size:var(--text-sm);display:grid;gap:2px}
+.pin .pin-box b{font-weight:600}
+
+/* 24. Risk heat-matrix: records by risk type, shaded by the worst signal */
+.matrix-wrap{overflow-x:auto}
+.matrix{border-collapse:separate;border-spacing:4px;font-size:var(--text-sm)}
+.matrix th{color:var(--muted-foreground);font-weight:500;text-align:center;padding:0 4px;white-space:nowrap}
+.matrix th:first-child,.matrix td.name{text-align:left;position:sticky;left:0;background:var(--background);z-index:1}
+.matrix td{height:44px;min-width:72px;text-align:center;border-radius:var(--radius-md);font-weight:600;font-variant-numeric:tabular-nums;background:var(--muted);color:var(--muted-foreground)}
+.matrix td.name{background:var(--background);min-width:0;padding-right:12px;font-weight:500;color:var(--foreground);white-space:nowrap}
+.matrix td[data-tone]{background:var(--tone-soft);color:var(--tone)}
+.matrix td[data-tone="danger"]{background:color-mix(in srgb,var(--danger) 18%,var(--card))}
+.matrix td[data-tone="warning"]{background:color-mix(in srgb,var(--warning) 18%,var(--card))}
+.matrix td[data-tone="info"]{background:transparent;border:1.5px dashed var(--info)}
+.matrix td>a{display:grid;place-items:center;height:100%;color:inherit;text-decoration:none}
+.matrix td.total{background:none;color:var(--foreground)}
+
+/* 25. Limit chart: a ratio against a dashed limit; hatched waiver months; next test ringed */
+.limit-chart{width:100%;max-width:560px;height:auto;display:block}
+.limit-chart text{font-family:var(--font);font-size:12px;fill:var(--muted-foreground);font-variant-numeric:tabular-nums}
+.limit-chart .grid{stroke:var(--chart-grid);stroke-width:1}
+.limit-chart .limit{stroke:var(--danger);stroke-width:1.5;stroke-dasharray:5 4;fill:none}
+.limit-chart .limit-label{fill:var(--danger)}
+.limit-chart .series{stroke:var(--chart-mono-1);stroke-width:2;fill:none;stroke-linejoin:round}
+.limit-chart .pt{fill:var(--chart-mono-1)}
+.limit-chart .pt.fail{fill:var(--danger)}
+.limit-chart .next{fill:none;stroke:var(--foreground);stroke-width:1.5;stroke-dasharray:3 2}
+.limit-chart .hatch-line{stroke:var(--border-strong);stroke-width:2}
+.limit-chart .hatch-bg{fill:var(--card)}
+.limit-chart .fail-label{fill:var(--danger);font-weight:600}
+
+/* 26. Bottom action bar: actions that stay on screen */
+.actionbar{position:sticky;bottom:0;z-index:20;display:flex;gap:8px;align-items:center;background:color-mix(in srgb,var(--background) 92%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-top:1px solid var(--border);padding:10px max(16px,env(safe-area-inset-right,0px)) calc(10px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));overflow-x:auto;scrollbar-width:none}
+.actionbar::-webkit-scrollbar{display:none}
+.actionbar .lead{font-weight:500;font-size:13px;white-space:nowrap;margin-right:4px}
+.actionbar.fixed{position:fixed;left:0;right:0}
+.actionbar.inline{position:static;border:1px solid var(--border);border-radius:var(--radius);padding:8px}
+
+/* 27. Synthetic-data banner: marks a demo built on made-up data */
+.synthetic{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--muted);padding:6px max(16px,env(safe-area-inset-left,0px));font-size:var(--text-sm);color:var(--muted-foreground)}
+.synthetic b{background:var(--primary);color:var(--primary-foreground);border-radius:var(--radius-pill);padding:1px 8px;font-weight:500}
+.synthetic.inline{border-radius:var(--radius-md);padding:6px 10px}
+
+/* 28. Option cards: pick one course; the chosen card takes the indigo ring */
+.options{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
+.option{all:unset;box-sizing:border-box;cursor:pointer;display:grid;gap:4px;border:1px solid var(--border-strong);border-radius:var(--radius);padding:12px 14px;background:var(--card);transition:border-color var(--dur) var(--ease)}
+.option:hover{border-color:var(--muted-foreground)}
+.option b{font-weight:600}
+.option span{color:var(--muted-foreground);font-size:13px}
+.option[aria-pressed="true"],.option[aria-checked="true"]{border-color:var(--brand);box-shadow:inset 0 0 0 1px var(--brand);background:var(--brand-soft)}
+.option:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+
+/* 29. Copyable prompt: text to copy in one click */
+.prompt{border:1px solid var(--border);border-radius:var(--radius);background:var(--muted);padding:10px 12px;display:grid;gap:8px}
+.prompt .text{font-family:var(--mono);font-size:var(--text-sm);line-height:1.5;user-select:all;-webkit-user-select:all;white-space:pre-wrap;overflow-wrap:anywhere}
+.prompt .foot{display:flex;justify-content:flex-end;align-items:center;gap:8px}
+.prompt .done{font-size:var(--text-sm);color:var(--success)}
+</style>
 <style>
-  :root{
-    /* Portfolio Monitor palette -- canonical source: docs/theme/tokens.css.
-       Indigo is identity and interaction; --good/--warn carry status. */
-    --bg:#F6F6F6;--surface:#FFFFFF;--ink:#222222;--muted:#5C5C5C;--faint:#8A8A8A;
-    --line:rgba(32,20,95,.11);--line-2:rgba(32,20,95,.18);--wash:#F4F3F8;
-    --accent:#7B5CF5;--accent-ink:#5027F1;--accent-dark:#370EDD;
-    --accent-soft:#EDE9FB;
-    --accent-bright:#9A82F7;--accent-wash:#F6F4FD;
-    --navy:#170B41;--dark-1:#100830;--dark-3:#231363;
-    --dark-ink:#FAF6F5;--dark-ink-2:#CDC6DE;
-    --dark-ink-3:#B9AFCE;--dark-ink-4:#A49BBE;
-    --good:#1f7a4d;--good-soft:#e9f3ed;--warn:#8a5d09;--warn-soft:#f8efdc;
-    --shadow:0 1px 2px rgba(32,20,95,.06),0 1px 1px rgba(32,20,95,.04);
-    --ease-out:cubic-bezier(.23,1,.32,1)
-  }
-  *{box-sizing:border-box}
+  /* Page-only layout for the folder guide. Colour, type and the shared
+     elements (masthead, tabs, card, callout, option card, button) come from
+     os.css above. */
   html{scroll-behavior:smooth}
-  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
-       -webkit-font-smoothing:antialiased}
-  button{font:inherit}
-  button:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
-  .shell{width:min(1180px,calc(100% - 32px));margin:24px auto 64px}
-  .masthead{position:relative;overflow:hidden;background:linear-gradient(150deg,var(--dark-1) 0%,var(--navy) 55%,var(--dark-3) 100%);color:var(--dark-ink);
-            padding:28px 32px 46px;border-radius:6px 6px 0 0}
-  .masthead .wavebg{position:absolute;left:0;right:0;bottom:-2px;height:82px;opacity:.9;pointer-events:none}
-  .masthead .wavebg svg{display:block;width:100%;height:100%}
-  .masthead .eyebrow,.masthead h1{position:relative;z-index:1}
-  .eyebrow{margin:0 0 7px;color:var(--dark-ink-4);font-size:11px;font-weight:700;
-           letter-spacing:.18em;text-transform:uppercase}
-  h1{margin:0;font-size:clamp(30px,5vw,42px);line-height:1.08;letter-spacing:-.028em}
-  h2{margin:0;font-size:clamp(25px,4vw,36px);line-height:1.15;letter-spacing:-.022em}
-  h3{margin:0 0 5px;font-size:19px;line-height:1.3}
-  p{margin:0 0 10px}
-  .muted{color:var(--muted)}
+  .shell{max-width:1180px;margin:24px auto 64px;padding:0 max(16px,env(safe-area-inset-left,0px));
+         font-size:var(--text-md);line-height:1.55}
+  .masthead{padding:24px 28px}
+  .masthead h1{font-size:clamp(26px,4vw,34px);line-height:1.1;letter-spacing:-.025em}
+  :where(.panel) p{margin:0 0 10px}
+  :where(.panel) ul{margin:0 0 10px}
 
-  .tabs{position:sticky;top:0;z-index:10;display:flex;gap:0;overflow-x:auto;padding:0 18px;
-        margin:0 0 18px;background:var(--navy);border-radius:0 0 6px 6px;
-        box-shadow:0 2px 12px rgba(16,8,48,.28);scrollbar-width:thin}
-  .tab{flex:1 0 auto;min-width:max-content;border:0;border-bottom:3px solid transparent;border-radius:0;
-       padding:14px 18px 11px;background:transparent;color:var(--dark-ink-3);font-weight:700;cursor:pointer;white-space:nowrap}
-  .tab:hover{background:rgba(255,255,255,.06);color:var(--dark-ink)}
-  .tab[aria-selected="true"]{color:var(--dark-ink);border-bottom-color:var(--accent-bright)}
-  .tab:focus-visible{outline-color:var(--dark-ink-2);outline-offset:-4px}
-  .recommended-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--good);
-                   vertical-align:1px;margin-right:7px}
+  /* tabs: the system's underline tabs, held at the top while the panel scrolls */
+  .guide-tabs{position:sticky;top:0;z-index:10;margin:12px 0 18px;padding-top:4px;
+              background:var(--background);overflow-x:auto;scrollbar-width:thin}
+  .guide-tabs>[role="tab"]{padding:10px 2px;font-size:var(--text-base)}
+  .guide-tabs>[aria-selected="true"]{color:var(--foreground)}
+  .recommended-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--tone);flex:none}
+  .kicker .recommended-dot{margin-right:0}
 
-  .panel{background:var(--surface);border:1px solid var(--line);border-radius:6px;
-         box-shadow:var(--shadow);overflow:hidden;animation:panel-in .18s var(--ease-out)}
-  .panel[hidden]{display:none}
-  .panel-head{padding:30px 32px 26px;border-bottom:1px solid var(--line);
-              background:#fff}
-  .panel-head.local{background:var(--accent-wash)}
-  .panel-head.google{background:#fff}
-  .kicker{display:inline-flex;align-items:center;gap:7px;margin:0 0 11px;color:var(--accent-dark);
-          font-size:12px;font-weight:760;letter-spacing:.08em;text-transform:uppercase}
-  .summary{max-width:68ch;margin:10px 0 0;color:var(--muted);font-size:18px}
-  .panel-body{padding:30px 32px 36px}
+  .panel{overflow:hidden;animation:panel-in .18s var(--ease)}
+  .panel-head{padding:28px 32px 24px;border-bottom:1px solid var(--border)}
+  .panel-head h2{font-size:var(--text-xl);letter-spacing:-.02em}
+  .kicker{display:inline-flex;align-items:center;gap:7px;margin:0 0 10px;color:var(--muted-foreground);
+          font-size:var(--text-sm);font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+  .summary{max-width:68ch;margin:10px 0 0;color:var(--muted-foreground);font-size:var(--text-lg)}
+  .panel-body{padding:28px 32px 32px}
 
   .path{display:grid;grid-template-columns:1fr auto 1fr auto 1fr;align-items:center;gap:16px;
-        margin:28px 0;padding:22px;border:1px solid var(--line);border-radius:6px;background:var(--wash)}
-  .path-node b{display:block;margin-bottom:3px;color:var(--accent-dark);font-size:12px;
+        margin:24px 0;padding:20px;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--muted)}
+  .path-node b{display:block;margin-bottom:3px;font-size:var(--text-sm);font-weight:600;
                letter-spacing:.07em;text-transform:uppercase}
-  .path-node span{display:block}
-  .arrow{color:var(--faint);font-size:24px}
-  .choices{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:24px}
-  .choice{border:1px solid var(--line);border-radius:6px;padding:18px;text-align:left;background:#fff;
-          color:var(--ink);cursor:pointer;transition:transform .15s var(--ease-out),border-color .15s ease,box-shadow .15s ease}
-  .choice:hover{transform:translateY(-1px);border-color:var(--line-2);box-shadow:0 2px 8px rgba(32,20,95,.08)}
-  .choice b{display:block;margin-bottom:5px;font-size:17px}
-  .choice span{display:block;color:var(--muted);font-size:14px}
-  .choice.primary{border-color:#9cc9ae;background:var(--good-soft)}
+  .path-node span{display:block;color:var(--muted-foreground)}
+  .arrow{color:var(--muted-foreground);font-size:24px}
 
-  .prereqs{margin:0 0 28px;padding:20px 22px;border-radius:6px;background:var(--accent-soft)}
-  .prereqs h3{font-size:16px}
+  /* the three ways in: the system's option cards; the recommended one carries the success tone */
+  .choices{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:24px}
+  .choices>.option{padding:16px 18px;align-content:start}
+  .choices>.option b{font-size:var(--text-md)}
+  .choices>.option:hover{border-color:var(--brand)}
+  .choices>.option.primary{border-color:color-mix(in srgb,var(--success) 45%,transparent);background:var(--success-soft)}
+
+  .prereqs{margin:0 0 24px;padding:18px 20px;border-radius:var(--radius);background:var(--muted)}
   .prereqs ul{margin:8px 0 0;padding-left:20px}
   .prereqs li+li{margin-top:4px}
-  .plain-note{margin:-10px 0 28px;padding:15px 18px;border-left:3px solid var(--accent);
-              background:#FBFAFC;color:var(--muted)}
+  .plain-note{margin:-6px 0 24px;padding:12px 16px;border:1px solid var(--border);border-left:3px solid var(--border-strong);
+              border-radius:0 var(--radius) var(--radius) 0;color:var(--muted-foreground)}
 
   .steps{display:grid;gap:16px}
   .step{display:grid;grid-template-columns:minmax(260px,.82fr) minmax(360px,1.18fr);gap:26px;
-        align-items:start;padding:22px;border:1px solid var(--line);border-radius:6px;background:#fff}
+        align-items:start;padding:20px;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--card)}
   .step.no-media{grid-template-columns:1fr}
-  .step-copy{display:grid;grid-template-columns:34px 1fr;gap:13px}
-  .num{display:grid;place-items:center;width:31px;height:31px;border-radius:50%;background:var(--accent-soft);
-       color:var(--accent-dark);font-weight:760}
+  .step-copy{display:grid;grid-template-columns:34px 1fr;gap:12px}
+  .step-num{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--secondary);
+            color:var(--secondary-foreground);font-weight:600;font-variant-numeric:tabular-nums}
+  .step-copy h3{margin:3px 0 6px;font-size:var(--text-md)}
   .step-copy p:last-child{margin-bottom:0}
   figure{margin:0}
-  .zoom{display:block;width:100%;padding:0;border:0;border-radius:5px;background:transparent;
+  .zoom{display:block;width:100%;padding:0;border:0;border-radius:var(--radius);background:transparent;
         cursor:zoom-in;text-align:left}
-  .zoom img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:5px;
-            box-shadow:0 2px 8px rgba(32,20,95,.08)}
+  .zoom img{display:block;width:100%;height:auto;border:1px solid var(--border);border-radius:var(--radius);
+            box-shadow:var(--shadow-sm)}
   figure.small .zoom{max-width:520px}
   figure+figure{margin-top:12px}
 
-  .legend{display:flex;flex-wrap:wrap;gap:10px 22px;margin-top:15px;color:var(--muted);font-size:14px}
-  .legend span{display:inline-flex;align-items:center;gap:7px}
-  .legend img{height:20px;width:auto}
-  .ready,.safety{margin-top:20px;padding:18px 20px;border-radius:6px}
-  .ready{background:var(--good-soft);border:1px solid #c7e4d1}
-  .safety{background:var(--warn-soft);border:1px solid #ecd9a8}
-  .ready b,.safety b{display:block;margin-bottom:4px}
-  .footer{margin-top:22px;color:var(--muted);font-size:14px;text-align:center}
+  .status-legend{display:flex;flex-wrap:wrap;gap:10px 22px;margin-top:14px;color:var(--muted-foreground);font-size:var(--text-base)}
+  .status-legend span{display:inline-flex;align-items:center;gap:7px}
+  .status-legend img{height:20px;width:auto}
+
+  /* "Ready when" and "Safety": the system's callout in the success and warning tones */
+  .ready,.safety{display:block;margin-top:18px;padding:14px 18px;font-size:inherit;font-weight:400;color:var(--foreground)}
+  .ready b,.safety b{display:block;margin-bottom:4px;color:var(--tone);font-weight:600}
+  .footer{margin-top:22px;color:var(--muted-foreground);font-size:var(--text-base);text-align:center}
 
   .lightbox{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:28px;
-            background:rgba(16,8,48,.90);opacity:0;pointer-events:none;transition:opacity .16s ease}
-  .lightbox[hidden]{display:none}
+            background:rgba(0,0,0,.85);opacity:0;pointer-events:none;transition:opacity .16s ease}
   .lightbox.open{opacity:1;pointer-events:auto}
-  .lightbox img{max-width:min(1500px,94vw);max-height:90vh;border-radius:5px;box-shadow:0 24px 70px rgba(16,8,48,.55)}
-  .lightbox button{position:fixed;top:18px;right:20px;width:42px;height:42px;border:1px solid #ffffff55;
-                   border-radius:50%;background:var(--navy);color:#fff;font-size:24px;cursor:pointer}
-  .lightbox button:focus-visible{outline-color:var(--dark-ink-2)}
+  .lightbox img{max-width:min(1500px,94vw);max-height:90vh;border-radius:var(--radius);box-shadow:var(--shadow-md)}
+  .lightbox .close{position:fixed;top:18px;right:20px;border-radius:50%;font-size:22px}
   @keyframes panel-in{from{opacity:.3;transform:translateY(4px)}to{opacity:1;transform:none}}
   @media(max-width:820px){
-    .shell{width:min(100% - 20px,1180px);margin-top:18px}
-    .tab{flex:0 0 auto;padding:11px 15px}
-    .panel-head,.panel-body{padding-left:22px;padding-right:22px}
+    .panel-head,.panel-body{padding-left:20px;padding-right:20px}
     .choices{grid-template-columns:1fr}
     .step{grid-template-columns:1fr}
   }
   @media(max-width:560px){
-    .panel-head{padding-top:25px}
-    .panel-body{padding-top:24px}
+    .shell{margin-top:16px}
+    .masthead{padding:20px}
+    .panel-head{padding-top:22px}
+    .panel-body{padding-top:22px}
     .path{grid-template-columns:1fr;gap:9px}
     .arrow{transform:rotate(90deg);justify-self:start}
-    .step{padding:18px}
+    .step{padding:16px}
   }
-  @media(prefers-reduced-motion:reduce){
-    html{scroll-behavior:auto}.panel{animation:none}.choice{transition:none}.lightbox{transition:none}
-  }
+  @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style>
 </head>
 <body>
 <main class="shell">
   <header class="masthead">
-    <div class="wavebg" aria-hidden="true"><svg viewBox="0 0 1440 120" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="wv" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#492EB8"/><stop offset="0.55" stop-color="#2B1485"/><stop offset="1" stop-color="#1E0C64"/></linearGradient></defs><path d="M0,64 C240,112 480,12 720,54 C960,96 1200,30 1440,70 L1440,120 L0,120 Z" fill="url(#wv)" opacity="0.5"/><path d="M0,88 C260,42 520,122 780,82 C1040,46 1240,98 1440,76 L1440,120 L0,120 Z" fill="url(#wv)" opacity="0.92"/></svg></div>
-    <p class="eyebrow">Credit Monitoring setup</p>
+    <span class="eyebrow">Credit Monitoring setup</span>
     <h1>Getting your folders ready</h1>
   </header>
 
-  <div class="tabs" role="tablist" aria-label="Folder setup options">
-    <button class="tab" id="tab-intro" role="tab" aria-selected="true" aria-controls="panel-intro" tabindex="0">Start here</button>
-    <button class="tab" id="tab-local" role="tab" aria-selected="false" aria-controls="panel-local" tabindex="-1"><span class="recommended-dot" aria-hidden="true"></span>Local — Recommended</button>
-    <button class="tab" id="tab-onedrive" role="tab" aria-selected="false" aria-controls="panel-onedrive" tabindex="-1">OneDrive / SharePoint</button>
-    <button class="tab" id="tab-google-drive" role="tab" aria-selected="false" aria-controls="panel-google-drive" tabindex="-1">Google Drive</button>
+  <div class="tabs underline guide-tabs" role="tablist" aria-label="Folder setup options">
+    <button id="tab-intro" role="tab" aria-selected="true" aria-controls="panel-intro" tabindex="0">Start here</button>
+    <button id="tab-local" role="tab" aria-selected="false" aria-controls="panel-local" tabindex="-1"><span class="recommended-dot" data-tone="success" aria-hidden="true"></span>Local — Recommended</button>
+    <button id="tab-onedrive" role="tab" aria-selected="false" aria-controls="panel-onedrive" tabindex="-1">OneDrive / SharePoint</button>
+    <button id="tab-google-drive" role="tab" aria-selected="false" aria-controls="panel-google-drive" tabindex="-1">Google Drive</button>
   </div>
 
-  <section class="panel" id="panel-intro" role="tabpanel" aria-labelledby="tab-intro">
+  <section class="card panel" id="panel-intro" role="tabpanel" aria-labelledby="tab-intro">
     <div class="panel-head">
       <p class="kicker">Start here</p>
       <h2>Choose where your two folders live</h2>
@@ -174,16 +689,16 @@
         <div class="path-node"><b>Output parent</b><span>Contains <code>credit-monitoring-output</code></span></div>
       </div>
       <div class="choices" aria-label="Choose a storage flow">
-        <button class="choice primary" data-open-tab="local"><b>Use local folders</b><span>Recommended. No cloud account or sync setup.</span></button>
-        <button class="choice" data-open-tab="onedrive"><b>Use OneDrive / SharePoint for one or both folders</b><span>For folders already available through OneDrive.</span></button>
-        <button class="choice" data-open-tab="google-drive"><b>Use Google Drive for desktop for one or both folders</b><span>For folders already available through Drive for desktop.</span></button>
+        <button class="option primary" data-open-tab="local"><b>Use local folders</b><span>Recommended. No cloud account or sync setup.</span></button>
+        <button class="option" data-open-tab="onedrive"><b>Use OneDrive / SharePoint for one or both folders</b><span>For folders already available through OneDrive.</span></button>
+        <button class="option" data-open-tab="google-drive"><b>Use Google Drive for desktop for one or both folders</b><span>For folders already available through Drive for desktop.</span></button>
       </div>
     </div>
   </section>
 
-  <section class="panel" id="panel-local" role="tabpanel" aria-labelledby="tab-local" hidden>
+  <section class="card panel" id="panel-local" role="tabpanel" aria-labelledby="tab-local" hidden>
     <div class="panel-head local">
-      <p class="kicker"><span class="recommended-dot" aria-hidden="true"></span>Recommended</p>
+      <p class="kicker"><span class="recommended-dot" data-tone="success" aria-hidden="true"></span>Recommended</p>
       <h2>Keep both folders local</h2>
       <p class="summary">No cloud account or sync setup is required.</p>
     </div>
@@ -194,27 +709,27 @@
       </aside>
       <div class="steps">
         <article class="step">
-          <div class="step-copy"><span class="num">1</span><div><h3>Approve the source request</h3><p>When Cowork asks, choose <b>Choose folder</b>. The next window is for the borrower documents.</p></div></div>
+          <div class="step-copy"><span class="step-num">1</span><div><h3>Approve the source request</h3><p>When Cowork asks, choose <b>Choose folder</b>. The next window is for the borrower documents.</p></div></div>
           <figure><button class="zoom" type="button" aria-label="Expand screenshot: Choose folder request in Cowork"><img src="img-assets/folder-guide/choose-folder-request.png" alt="Cowork request to choose a folder."></button></figure>
         </article>
         <article class="step">
-          <div class="step-copy"><span class="num">2</span><div><h3>Choose the borrower documents</h3><p>Select the source folder through the folder picker. Do not type or paste a path.</p></div></div>
+          <div class="step-copy"><span class="step-num">2</span><div><h3>Choose the borrower documents</h3><p>Select the source folder through the folder picker. Do not type or paste a path.</p></div></div>
           <figure><button class="zoom" type="button" aria-label="Expand screenshot: select borrower documents"><img src="img-assets/folder-guide/pick-source-folder.png" alt="Folder picker with a fictional borrower-document source folder selected."></button></figure>
         </article>
         <article class="step">
-          <div class="step-copy"><span class="num">3</span><div><h3>Choose the output parent</h3><p>Approve the next request and select a separate local folder for results. Select the parent—not <code>credit-monitoring-output</code>.</p></div></div>
+          <div class="step-copy"><span class="step-num">3</span><div><h3>Choose the output parent</h3><p>Approve the next request and select a separate local folder for results. Select the parent—not <code>credit-monitoring-output</code>.</p></div></div>
           <figure><button class="zoom" type="button" aria-label="Expand screenshot: select local output parent"><img src="img-assets/folder-guide/pick-output-parent.png" alt="Folder picker with a separate local output parent selected."></button></figure>
         </article>
         <article class="step no-media">
-          <div class="step-copy"><span class="num">4</span><div><h3>Let Credit Monitoring prepare the store</h3><p>The plugin creates or reconnects <code>credit-monitoring-output</code> beneath the parent. Use separate sibling folders or otherwise separate locations; neither selected folder may contain the other. A new Cowork session may ask you to approve them again.</p></div></div>
+          <div class="step-copy"><span class="step-num">4</span><div><h3>Let Credit Monitoring prepare the store</h3><p>The plugin creates or reconnects <code>credit-monitoring-output</code> beneath the parent. Use separate sibling folders or otherwise separate locations; neither selected folder may contain the other. A new Cowork session may ask you to approve them again.</p></div></div>
         </article>
       </div>
-      <div class="ready"><b>Ready when</b>Both folders are available in Cowork and <code>credit-monitoring-output</code> exists beneath the selected output parent.</div>
-      <div class="safety"><b>Safety</b>If an existing <code>credit-monitoring-output</code> contains unknown or malformed data, Credit Monitoring leaves it unchanged. Choose another parent, review the files yourself, or stop.</div>
+      <div class="callout ready" data-tone="success"><b>Ready when</b>Both folders are available in Cowork and <code>credit-monitoring-output</code> exists beneath the selected output parent.</div>
+      <div class="callout safety" data-tone="warning"><b>Safety</b>If an existing <code>credit-monitoring-output</code> contains unknown or malformed data, Credit Monitoring leaves it unchanged. Choose another parent, review the files yourself, or stop.</div>
     </div>
   </section>
 
-  <section class="panel" id="panel-onedrive" role="tabpanel" aria-labelledby="tab-onedrive" hidden>
+  <section class="card panel" id="panel-onedrive" role="tabpanel" aria-labelledby="tab-onedrive" hidden>
     <div class="panel-head">
       <p class="kicker">Synced Microsoft folders</p>
       <h2>Use OneDrive for one or both folders</h2>
@@ -228,29 +743,29 @@
       <p class="plain-note">Use OneDrive under <b>Finder or File Explorer</b>. Do not type or publish the account-specific storage path.</p>
       <div class="steps">
         <article class="step">
-          <div class="step-copy"><span class="num">1</span><div><h3>Find the folders on your computer</h3><p>Open OneDrive and locate whichever folder will be the source, output parent, or both.</p></div></div>
+          <div class="step-copy"><span class="step-num">1</span><div><h3>Find the folders on your computer</h3><p>Open OneDrive and locate whichever folder will be the source, output parent, or both.</p></div></div>
           <figure><button class="zoom" type="button" aria-label="Expand screenshot: OneDrive folders on the computer"><img src="img-assets/folder-guide/onedrive-folder-on-computer.png" alt="OneDrive folder view showing fictional borrower folders and a separate Monitoring Outputs folder, all available locally."></button></figure>
         </article>
         <article class="step">
-          <div class="step-copy"><span class="num">2</span><div><h3>Keep every synced folder local</h3><p>Right-click each folder used by Credit Monitoring and choose <b>Always keep on this device</b>. This pins a local copy; OneDrive already handles synchronization. Wait for downloading to finish.</p><div class="legend"><span><img src="status-online-only.png" alt="Blue cloud icon">online only</span><span><img src="status-syncing.png" alt="Blue cycling arrows icon">syncing</span><span><img src="status-on-device.png" alt="Unfilled green tick icon"><img src="status-kept.png" alt="Filled green tick icon">available locally</span></div></div></div>
+          <div class="step-copy"><span class="step-num">2</span><div><h3>Keep every synced folder local</h3><p>Right-click each folder used by Credit Monitoring and choose <b>Always keep on this device</b>. This pins a local copy; OneDrive already handles synchronization. Wait for downloading to finish.</p><div class="status-legend"><span><img src="status-online-only.png" alt="Blue cloud icon">online only</span><span><img src="status-syncing.png" alt="Blue cycling arrows icon">syncing</span><span><img src="status-on-device.png" alt="Unfilled green tick icon"><img src="status-kept.png" alt="Filled green tick icon">available locally</span></div></div></div>
           <figure class="small"><button class="zoom" type="button" aria-label="Expand screenshot: OneDrive Always Keep on This Device"><img src="img-assets/folder-guide/onedrive-always-keep-on-device.png" alt="Finder context menu for a fictional OneDrive folder with Always Keep on This Device selected."></button></figure>
         </article>
         <article class="step no-media">
-          <div class="step-copy"><span class="num">3</span><div><h3>Approve the source in Cowork</h3><p>Choose the folder containing borrower documents. It may be local or synced and Credit Monitoring never changes it.</p></div></div>
+          <div class="step-copy"><span class="step-num">3</span><div><h3>Approve the source in Cowork</h3><p>Choose the folder containing borrower documents. It may be local or synced and Credit Monitoring never changes it.</p></div></div>
         </article>
         <article class="step no-media">
-          <div class="step-copy"><span class="num">4</span><div><h3>Approve the output parent</h3><p>Choose a separate writable folder. Separate sibling folders beneath one OneDrive parent are fine; neither selected folder may contain the other.</p></div></div>
+          <div class="step-copy"><span class="step-num">4</span><div><h3>Approve the output parent</h3><p>Choose a separate writable folder. Separate sibling folders beneath one OneDrive parent are fine; neither selected folder may contain the other.</p></div></div>
         </article>
         <article class="step no-media">
-          <div class="step-copy"><span class="num">5</span><div><h3>Let Credit Monitoring prepare the store</h3><p>The plugin creates or reconnects <code>credit-monitoring-output</code> beneath the selected output parent.</p></div></div>
+          <div class="step-copy"><span class="step-num">5</span><div><h3>Let Credit Monitoring prepare the store</h3><p>The plugin creates or reconnects <code>credit-monitoring-output</code> beneath the selected output parent.</p></div></div>
         </article>
       </div>
-      <div class="ready"><b>Ready when</b>Every synced folder is locally available, approved in Cowork, and the selected output parent contains <code>credit-monitoring-output</code> after setup.</div>
-      <div class="safety"><b>Safety</b>Changing offline availability later can make files unreadable to Cowork. Do not delete a synced folder merely to disconnect it.</div>
+      <div class="callout ready" data-tone="success"><b>Ready when</b>Every synced folder is locally available, approved in Cowork, and the selected output parent contains <code>credit-monitoring-output</code> after setup.</div>
+      <div class="callout safety" data-tone="warning"><b>Safety</b>Changing offline availability later can make files unreadable to Cowork. Do not delete a synced folder merely to disconnect it.</div>
     </div>
   </section>
 
-  <section class="panel" id="panel-google-drive" role="tabpanel" aria-labelledby="tab-google-drive" hidden>
+  <section class="card panel" id="panel-google-drive" role="tabpanel" aria-labelledby="tab-google-drive" hidden>
     <div class="panel-head google">
       <p class="kicker">Synced Google folders</p>
       <h2>Use Google Drive for one or both folders</h2>
@@ -264,25 +779,25 @@
       <p class="plain-note">Credit Monitoring uses the folder exposed on your computer, not a Google Drive web URL or API. Do not type or publish the account-specific storage path.</p>
       <div class="steps">
         <article class="step">
-          <div class="step-copy"><span class="num">1</span><div><h3>Find the folders on your computer</h3><p>Open Google Drive in Finder or File Explorer and locate whichever folder will be the source, output parent, or both.</p></div></div>
+          <div class="step-copy"><span class="step-num">1</span><div><h3>Find the folders on your computer</h3><p>Open Google Drive in Finder or File Explorer and locate whichever folder will be the source, output parent, or both.</p></div></div>
           <figure><button class="zoom" type="button" aria-label="Expand screenshot: Google Drive folders on the computer"><img src="img-assets/folder-guide/google-drive-folder-on-computer.png" alt="Google Drive for desktop folder view showing fictional borrower folders with local availability icons."></button></figure>
         </article>
         <article class="step">
-          <div class="step-copy"><span class="num">2</span><div><h3>Keep every synced folder local</h3><p>Right-click each streamed folder used by Credit Monitoring and choose <b>Make available offline</b>. This pins a local copy; Drive for desktop already handles synchronization. Mirrored folders are already local. Wait for downloading to finish.</p></div></div>
+          <div class="step-copy"><span class="step-num">2</span><div><h3>Keep every synced folder local</h3><p>Right-click each streamed folder used by Credit Monitoring and choose <b>Make available offline</b>. This pins a local copy; Drive for desktop already handles synchronization. Mirrored folders are already local. Wait for downloading to finish.</p></div></div>
           <figure class="small"><button class="zoom" type="button" aria-label="Expand screenshot: Google Drive Make available offline"><img src="img-assets/folder-guide/google-drive-available-offline.png" alt="Finder context menu for a fictional Google Drive folder with Make available offline selected."></button></figure>
         </article>
         <article class="step no-media">
-          <div class="step-copy"><span class="num">3</span><div><h3>Approve the source in Cowork</h3><p>Choose the folder containing borrower documents. It may be local or synced and Credit Monitoring never changes it.</p></div></div>
+          <div class="step-copy"><span class="step-num">3</span><div><h3>Approve the source in Cowork</h3><p>Choose the folder containing borrower documents. It may be local or synced and Credit Monitoring never changes it.</p></div></div>
         </article>
         <article class="step no-media">
-          <div class="step-copy"><span class="num">4</span><div><h3>Approve the output parent</h3><p>Choose a separate writable folder. Separate sibling folders beneath one Google Drive parent are fine; neither selected folder may contain the other.</p></div></div>
+          <div class="step-copy"><span class="step-num">4</span><div><h3>Approve the output parent</h3><p>Choose a separate writable folder. Separate sibling folders beneath one Google Drive parent are fine; neither selected folder may contain the other.</p></div></div>
         </article>
         <article class="step no-media">
-          <div class="step-copy"><span class="num">5</span><div><h3>Let Credit Monitoring prepare the store</h3><p>The plugin creates or reconnects <code>credit-monitoring-output</code> beneath the selected output parent.</p></div></div>
+          <div class="step-copy"><span class="step-num">5</span><div><h3>Let Credit Monitoring prepare the store</h3><p>The plugin creates or reconnects <code>credit-monitoring-output</code> beneath the selected output parent.</p></div></div>
         </article>
       </div>
-      <div class="ready"><b>Ready when</b>Every synced folder is locally available, approved in Cowork, and the selected output parent contains <code>credit-monitoring-output</code> after setup.</div>
-      <div class="safety"><b>Safety</b>Changing offline availability later can make files unreadable to Cowork. Do not delete a synced folder merely to disconnect it.</div>
+      <div class="callout ready" data-tone="success"><b>Ready when</b>Every synced folder is locally available, approved in Cowork, and the selected output parent contains <code>credit-monitoring-output</code> after setup.</div>
+      <div class="callout safety" data-tone="warning"><b>Safety</b>Changing offline availability later can make files unreadable to Cowork. Do not delete a synced folder merely to disconnect it.</div>
       <div class="plain-note" style="margin:20px 0 0"><b>Troubleshooting:</b> If Cowork sees a filename but cannot read it, ensure Drive has downloaded it locally before retrying.</div>
     </div>
   </section>
@@ -291,7 +806,7 @@
 </main>
 
 <div class="lightbox" role="dialog" aria-modal="true" aria-label="Expanded screenshot" aria-hidden="true" hidden>
-  <button type="button" aria-label="Close expanded screenshot">×</button><img alt="">
+  <button class="btn outline icon close" type="button" aria-label="Close expanded screenshot">×</button><img alt="">
 </div>
 
 <script>
@@ -345,6 +860,180 @@
   lightbox.addEventListener('click',function(event){if(event.target!==lightboxImage)closeLightbox();});
   lightbox.addEventListener('keydown',function(event){if(event.key==='Tab'){event.preventDefault();closeButton.focus();}});
   document.addEventListener('keydown',function(event){if(event.key==='Escape')closeLightbox();});
+})();
+</script>
+<script data-os-js>
+/* os.js v0.1.2 - OS design system behaviours. */
+/* OS design system - behaviours for the elements. Paste once, at the end of <body>.
+   Everything is opt-in through data attributes; nothing runs on markup that lacks them. */
+(function () {
+  "use strict";
+  var doc = document, root = doc.documentElement;
+  var $$ = function (sel, el) { return Array.prototype.slice.call((el || doc).querySelectorAll(sel)); };
+  var store = {
+    get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  };
+
+  /* Theme: <button data-theme-toggle> flips light and dark; remembered per viewer. */
+  var saved = store.get("os-theme");
+  if (saved === "light" || saved === "dark") root.setAttribute("data-theme", saved);
+  function isDark() {
+    var t = root.getAttribute("data-theme");
+    if (t) return t === "dark";
+    return window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches;
+  }
+  function syncToggles() {
+    $$("[data-theme-toggle]").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(isDark()));
+      b.setAttribute("aria-label", isDark() ? "Switch to light mode" : "Switch to dark mode");
+    });
+  }
+  doc.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-theme-toggle]");
+    if (!b) return;
+    var next = isDark() ? "light" : "dark";
+    root.setAttribute("data-theme", next);
+    store.set("os-theme", next);
+    syncToggles();
+  });
+  syncToggles();
+
+  /* 4. Figure trace: <button class="trace" data-trace="id"> opens <div class="popover trace-pop" id="id" hidden>. */
+  var openTrace = null;
+  function closeTrace() {
+    if (!openTrace) return;
+    openTrace.btn.setAttribute("aria-expanded", "false");
+    openTrace.pop.hidden = true;
+    openTrace = null;
+  }
+  function placePop(btn, pop) {
+    var r = btn.getBoundingClientRect();
+    pop.style.position = "absolute";
+    pop.hidden = false;
+    var w = pop.offsetWidth, left = r.left + window.scrollX;
+    var maxLeft = window.scrollX + doc.documentElement.clientWidth - w - 16;
+    pop.style.left = Math.max(16 + window.scrollX, Math.min(left, maxLeft)) + "px";
+    pop.style.top = (r.bottom + window.scrollY + 6) + "px";
+  }
+  doc.addEventListener("click", function (e) {
+    var btn = e.target.closest("[data-trace]");
+    if (btn) {
+      var pop = doc.getElementById(btn.getAttribute("data-trace"));
+      if (!pop) return;
+      var same = openTrace && openTrace.btn === btn;
+      closeTrace();
+      if (same) return;
+      if (pop.parentNode !== doc.body) doc.body.appendChild(pop);
+      placePop(btn, pop);
+      btn.setAttribute("aria-expanded", "true");
+      openTrace = { btn: btn, pop: pop };
+      return;
+    }
+    if (openTrace && !e.target.closest(".trace-pop")) closeTrace();
+  });
+  doc.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && openTrace) { var b = openTrace.btn; closeTrace(); b.focus(); }
+  });
+  window.addEventListener("resize", closeTrace);
+
+  /* Tabs, sheet tabs: [role=tablist] children with aria-selected; data-panel="id" shows a panel. */
+  doc.addEventListener("click", function (e) {
+    var tab = e.target.closest('[role="tablist"] > [role="tab"]');
+    if (!tab) return;
+    var list = tab.parentNode;
+    $$('[role="tab"]', list).forEach(function (t) {
+      var on = t === tab;
+      t.setAttribute("aria-selected", String(on));
+      t.tabIndex = on ? 0 : -1;
+      var p = t.getAttribute("data-panel");
+      if (p && doc.getElementById(p)) doc.getElementById(p).hidden = !on;
+    });
+    list.dispatchEvent(new CustomEvent("os:tab", { detail: { tab: tab }, bubbles: true }));
+  });
+
+  /* Single-choice groups: .seg, .options, .bars, .rail with data-single. Sets aria-pressed / aria-current. */
+  doc.addEventListener("click", function (e) {
+    var item = e.target.closest(".seg > button, .options > .option, .bars > button, .rail[data-single] > *");
+    if (!item) return;
+    var group = item.parentNode, attr = group.classList.contains("rail") ? "aria-current" : "aria-pressed";
+    Array.prototype.forEach.call(group.children, function (c) { if (c.matches("button, a, .option")) c.setAttribute(attr, String(c === item)); });
+    /* 8. Clickable chart: write data-read into the readout named by the group's data-readout */
+    var out = group.getAttribute("data-readout");
+    if (out && item.hasAttribute("data-read")) { var r = doc.getElementById(out); if (r) r.innerHTML = item.getAttribute("data-read"); }
+  });
+
+  /* 10. Data table: <th data-sort="num|text"><button>. Sorts tbody rows by that column. */
+  doc.addEventListener("click", function (e) {
+    var btn = e.target.closest(".datatable thead th[data-sort] > button");
+    if (!btn) return;
+    var th = btn.parentNode, table = th.closest("table"), tbody = table.tBodies[0];
+    var idx = Array.prototype.indexOf.call(th.parentNode.children, th);
+    var dir = th.getAttribute("aria-sort") === "ascending" ? "descending" : "ascending";
+    $$("thead th", table).forEach(function (h) { h.removeAttribute("aria-sort"); });
+    th.setAttribute("aria-sort", dir);
+    var num = th.getAttribute("data-sort") === "num";
+    var key = function (tr) {
+      var c = tr.children[idx]; var v = c.getAttribute("data-value") || c.textContent.trim();
+      return num ? parseFloat(v.replace(/[^0-9.\-−]/g, "").replace("−", "-")) || 0 : v.toLowerCase();
+    };
+    var rows = Array.prototype.slice.call(tbody.rows);
+    rows.sort(function (a, b) { var x = key(a), y = key(b); var c = x < y ? -1 : x > y ? 1 : 0; return dir === "ascending" ? c : -c; });
+    rows.forEach(function (r) { tbody.appendChild(r); });
+  });
+
+  /* 9 + 21. Spreadsheet: clicking a cell in .xl[data-readout] lights it and fills the readout. */
+  doc.addEventListener("click", function (e) {
+    var td = e.target.closest(".xl td:not(.lbl)");
+    if (!td) return;
+    var grid = td.closest(".xl");
+    $$("td.hit", grid).forEach(function (c) { c.classList.remove("hit"); });
+    td.classList.add("hit");
+    var out = grid.getAttribute("data-readout"); if (!out) return;
+    var r = doc.getElementById(out); if (!r) return;
+    var tr = td.parentNode, col = Array.prototype.indexOf.call(tr.children, td);
+    var letter = grid.querySelector("thead tr").children[col].textContent.trim();
+    var rowNo = tr.children[0].textContent.trim();
+    var label = (tr.querySelector("td.lbl") || {}).textContent || "";
+    var head = (grid.querySelector("tbody tr").children[col] || {}).textContent || "";
+    r.innerHTML = '<span class="ref">' + letter + rowNo + "</span><span>" + label + (head ? " · " + head : "") + '</span><span class="val">' + td.textContent + "</span>";
+  });
+
+  /* 29. Copyable prompt: <button data-copy> copies the .text of its .prompt. */
+  doc.addEventListener("click", function (e) {
+    var btn = e.target.closest("[data-copy]");
+    if (!btn) return;
+    var box = btn.closest(".prompt"); if (!box) return;
+    var text = box.querySelector(".text").textContent;
+    var done = function () {
+      var d = box.querySelector(".done");
+      if (!d) { d = doc.createElement("span"); d.className = "done"; d.setAttribute("role", "status"); btn.parentNode.insertBefore(d, btn); }
+      d.textContent = "Copied"; setTimeout(function () { d.textContent = ""; }, 2000);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () { fallback(); });
+    else fallback();
+    function fallback() {
+      var r = doc.createRange(); r.selectNodeContents(box.querySelector(".text"));
+      var s = getSelection(); s.removeAllRanges(); s.addRange(r);
+      try { doc.execCommand("copy"); done(); } catch (err) {}
+    }
+  });
+
+  /* 22. Record stepper: .stepper[data-records='["A","B"]'] with [data-step="-1|1"]. Fires os:step. */
+  doc.addEventListener("click", function (e) {
+    var b = e.target.closest(".stepper [data-step]");
+    if (!b) return;
+    var s = b.closest(".stepper"), list;
+    try { list = JSON.parse(s.getAttribute("data-records") || "[]"); } catch (err) { list = []; }
+    if (!list.length) return;
+    var i = (parseInt(s.getAttribute("data-index") || "0", 10) + parseInt(b.getAttribute("data-step"), 10) + list.length) % list.length;
+    s.setAttribute("data-index", i);
+    var cur = s.querySelector(".current"); if (cur) cur.textContent = list[i];
+    var pos = s.querySelector(".pos"); if (pos) pos.textContent = (i + 1) + " of " + list.length;
+    s.dispatchEvent(new CustomEvent("os:step", { detail: { index: i, name: list[i] }, bubbles: true }));
+  });
+
+  window.OS = { closeTrace: closeTrace, isDark: isDark };
 })();
 </script>
 </body>

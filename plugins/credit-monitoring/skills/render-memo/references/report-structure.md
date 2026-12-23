@@ -72,9 +72,23 @@ the tab that CONTAINS its target, then the browser jumps — deep links keep wor
 one-home-per-fact invariant holds across the whole file. Print shows every tab in order and hides the
 bar.
 
+**Jump links (the ↗ arrow) land on the figure they name.** Every link that carries the arrow
+names its target, and a click opens the tab, scrolls the target to the middle of the screen and
+lights it the way a traced cell lights (`.jump-hit`). The light goes on the next click or Escape.
+- A link to a statement row names the model lines it reads (`data-jump-row`, `|`-separated) or
+  the standard line (`data-jump-group`). Each screen statement row carries its model line as
+  `data-row`, each month heading its month as `data-col`, and the table its latest month as
+  `data-latest`, so the link lands on that row in the latest month.
+- A link to the covenant grid names `covenant` and lights every covenant's row: the test and this
+  month's result.
+- A link that names no row, such as a deep link written in prose, lights its section heading.
+- Names match case and spacing aside. A row the target section does not show gets no arrow: its
+  name prints unlinked. `validate_memo.py` refuses a memo whose arrow link names a row no table
+  carries.
+
 The page uses the full width of a desktop screen (`.wrap` caps at 1760px). Sections pair side by side
-in `.hrow` grid rows exactly where the example pairs them — Company beside Key terms, Transaction
-summary beside Security summary, the statement reviews — and every pairing
+in `.hrow` grid rows exactly where the example pairs them — Transaction summary beside Security
+summary, the statement reviews (Company runs full width, Key terms under it) — and every pairing
 collapses to one column below 1280px. A wide table scrolls inside its own `.tblwrap`; the page itself
 never scrolls horizontally.
 
@@ -102,8 +116,9 @@ the date — the plugin version is carried in an HTML comment, never printed for
 Pills carry the house view at a glance, from `our_view`: the watchlist pill with its trajectory ("On
 watchlist · Stable", or "Not on watch · Improving"). The banner states the view; the Executive summary
 carries the reasoning. A field the deal context does not carry renders no pill — never a guess. The
-  header is a plain teal band (`.wavebg`) behind a neutral eyebrow line ("Portfolio Monitoring · Credit Monitoring
-  Fund") above the title.
+  header is the design system's dark masthead (`.masthead`, full bleed) with a neutral eyebrow line
+  ("Portfolio Monitoring · Credit Monitoring Fund") above the title; the watchlist pill is a status pill
+  (`.pill[data-tone]`), the other views a neutral `.badge`.
 
 The document `<title>` is always `<Borrower> — Monitoring Report — <Month YYYY>` — it is the first
 thing the reader's browser shows, and the example's own title is example data like any other figure.
@@ -151,6 +166,15 @@ Collateral sits beneath it, also full width. Both render OPEN by default —
 the persistent header bar with its ONE teaser figure stays, a reader may still collapse a box, and
 print force-expands (see Style). ALL content is kept — the box pattern hides nothing. Teasers:
 Performance → YTD revenue vs prior year %; Collateral → the senior hard-asset coverage ratio.
+
+A row of KPI tiles (design system element 7) sits under the section heading, above the two boxes:
+net revenue so far this year against the same months a year earlier, each cash component, and every
+coverage cut against the debt the lien secures. The row wraps onto a second line rather than drop a
+tile: the Collateral box does not repeat the cuts, so a cut left out of the row is nowhere on the page.
+A cash component is one whose label or model line holds the word "cash", unless the collateral map
+sets `"cash": true` or `false` on it. Each value traces as it does in its box. A cut under 1.00x takes the danger tone and the pill "Under 1×", one under 1.25x the warning
+tone and "Under 1.25×": the tone always travels with its word. A tile whose figure the run did not
+produce is left out.
 
 - **Performance** — the box title is the single word "Performance"; no qualifier, no
   parenthetical, no basis note beside it, and NO footnote block beneath the table. What each column
@@ -233,14 +257,18 @@ Performance → YTD revenue vs prior year %; Collateral → the senior hard-asse
   through budget-map `balance_sheet_rows` (keys match the collateral-map component labels) and traced
   to the budget workbook's own cells; INPUT-GATED — when the pinned budget has no balance-sheet section
   or budget-map carries no `balance_sheet_rows`, the column shows "—" and the box carries ONE note
-  saying so, never a per-cell flag. A budget that plans only some of the components shows those and one
-  note naming the rest; the total row is compared against plan only when every component it counts is
-  planned. Links to the Balance sheet review. Liabilities
+  saying so, never a per-cell flag. A budget that plans only some of the components shows those, and
+  each empty vs-Budget cell's trace names the rest and why (no footnote under the table); the total
+  row is compared against plan only when every component it counts is planned. The box opens with
+  "Pledged assets, tracked through the financials" and an (i) for the lien: a facts list (element 12)
+  with a sources line when the collateral map carries `security_facts` and `security_sources`, the
+  map's `security_summary` sentence otherwise. Links to the Balance sheet review. Liabilities
   (deferred revenue, etc.) are NEVER collateral; show inventory only if the borrower has it.
 
 #### 1.3 Executive summary — the analyst's one-pager for the deal team
 
-ONE card, five labelled prose blocks in a FIXED order — the period update, then Liquidity,
+ONE card, five labelled prose blocks in a FIXED order, laid out as a facts list (element 12): the
+label on the left, its prose on the right, a rule between blocks — the period update, then Liquidity,
 Collateral, Covenants, Outlook — written the way a portfolio review reads to partners: the figure,
 its comparator (vs Budget, vs prior year), then the driver. Prose, not bullets. Each block runs 2–5
 sentences; each label deep-links to the section holding its detail, and anything longer belongs in
@@ -333,7 +361,7 @@ the view. No count of the events off the view prints over the chart. Printed,
 the chart shows the latest 18 months.
 
 ONE chart. Net revenue draws as bars. EBITDA, the model's own line, draws as narrower bars
-in front of them, on the same axis. They are one darker green, a profit or a loss. The EBITDA margin is
+in front of them, on the same axis. They are one colour (the system's chart token), a profit or a loss. The EBITDA margin is
 a line on its own scale, which shares the money axis's zero and prints no labels. Adjusted EBITDA draws as an outlined bar
 in each month that has one. The chart draws no gross profit and no operating expense. Both stay in the payload, as do the quarter totals. Mark any basis break with a dashed vertical
 rule. A series the chart cannot draw gets one data-quality note that names it by its legend name: "The
@@ -380,8 +408,8 @@ click; the chart draws no box above the plot. An advance up to five days after a
 amendment is that amendment's funding and shares its box.
 A box holds the LTM revenue with its growth on the LTM a year earlier. Then LTM EBITDA, and LTM
 Adjusted EBITDA under it where the deal has it. Each is the twelve months to the
-month end before the event, off the model. Where the model does not hold those months the box says
-"not in the model".
+month end before the event, off the model. A line the sources give no figure for does not print
+(show what the sources contain): no "not in the model", no "not on file".
 Beside the LTM EBITDA, a box shows the figure a document stated at the time. The
 LTM revenue shows one only where the document states revenue. It reads "LTM EBITDA $12.00M · certificate then $11.50M (p. 6)".
 The deal setting `config/stated-ltm.json` lists each one: `period_end`, `ebitda`, `revenue`, `kind`,
@@ -398,8 +426,8 @@ An advance adds five lines:
 - that debt over LTM Adjusted EBITDA where the box has it, else over LTM EBITDA;
 - our loan's principal after it: its schedule's month end before, plus the advance.
 
-A figure with no source prints "not on file"; a month before the model's first prints "not in the
-model". The deal's first advance reads the deal record's revenue, EBITDA, total debt and multiple at
+A figure with no source, or a month before the model's first, leaves its line out of the box and the
+pop-out. The deal's first advance reads the deal record's revenue, EBITDA, total debt and multiple at
 close. Where the deal records add-backs, Adjusted EBITDA at close adds those of the twelve months
 to the figure's month. The multiple is then total debt over it. Otherwise the multiple is the deal
 record's own.
@@ -408,16 +436,15 @@ record's own.
 was signed. The flag reads `A-5` for the Fifth Amendment, by the number the document gives itself.
 Waivers and consents read `W-1`, `W-2` in date order, and an amendment with no number reads a bare `A`.
 An advance flag reads `$`, in teal. The advances take the top row of flags, the amendments and
-waivers the row under it, each row named in the margin. In its row, a flag that would touch the one
+waivers the row under it. The legend names the two rows; the margin prints no label for them. In its row, a flag that would touch the one
 before it sits a step higher. Hovering a flag names its date and label.
 
-**Event boxes**. A click on an advance's flag opens its box over the chart's top edge.
-It sits over its flag where there is room, else right of the advance boxes already open. A thin line
-joins it to its flag. An amendment's or a waiver's box opens on the plot beside its flag, like the
-month's hover. Each one opened after it sits a step lower.
+**Event boxes**. A click on a flag opens its box on the plot beside the flag, inside the chart card,
+like the month's hover. This holds for advances, amendments and waivers alike. A box is 360px wide at
+most, the design system's figure pop-up. Each one opened after it sits a step lower.
 Any mix of boxes stays open together. Only a box's own × closes it. A hover, a click on a bar or a
 flag, the slider and another box leave it open where it is. A box moves by its head, anywhere on the
-page, and keeps its place; an advance's line follows. Only its head, × and "Full terms"
+page, and keeps its place. Only its head, × and "Full terms"
 take the mouse, so the bars under it still show their month. The month's hover draws above every box.
 
 **EBITDA margin**. Each point of the margin line prints its figure, one decimal,
@@ -439,7 +466,7 @@ and the line under the chart. So does every day in the terms, the changes and th
 It reads "Jun 30 2025", never "30 Jun '25" or "6/30/2025" (`memo_payload.day_dates`). An amendment's Advanced line names the day its advance funded. An
 advance whose funding the debt-service spec marks estimated heads "Advance · funding date not on file".
 Under it: "Shown at Mar 1 2023, the date the record holds in its place".
-LTM lines the model cannot give fold into one line. A legacy covenant's row reads "Senior leverage
+A legacy covenant's row reads "Senior leverage
 (legacy)". A step schedule prints between arrows, each step with its dates ("5.50x to Jun '24 → 5.00x
 Jul–Sep '24"). A month's year prints as 'YY, a day whole. An unchanged row is muted. The pop-out keeps the full words.
 
@@ -448,7 +475,9 @@ the month. A click on the month pins its box, with each event's lines in full. I
 away, until its × or Esc closes it. A click on another month moves the pin. A pinned box moves by
 its month's head or an event's head in it, as an event box does. While a box is
 pinned, a pointer that rests a second on another month shows its hover over every open box. Moving
-off hides it. A pinned box's "Full terms" opens the pop-out. It holds every figure of
+off hides it. A box's "Full terms" opens the pop-out. The link prints only where the pop-out adds to
+the box: a terms table or other changes, a linked document, a figure with a source trail, or more
+than one advance. Otherwise it would repeat the box, and the box ends without it. The pop-out holds every figure of
 the box, traced, and each advance with its spec note. Then the terms table, each row naming the
 document, section and page of its value. Then every change of the covenant record's
 `amendments_reflected[].changed` in full, with its section and page. It links the document.
@@ -456,9 +485,14 @@ document, section and page of its value. Then every change of the covenant recor
 **On paper.** Nothing can be clicked. So every event of the window prints in a table under the
 chart, oldest first: its date, label, figures and the terms it changed.
 
-The source caption sits behind a "Show sources" toggle, closed by default. It names the model, and says
-what the margin and the boxes are. It lists every amendment oldest first, each linked, and those
-outside the window. The payload works out and places every figure (`trend_chart.events`,
+**Text, axis and note.** Every word and figure on the chart is at least 11px on screen, whatever
+width it is drawn at; it is redrawn when the width changes. Month labels thin out on a narrow chart
+rather than overlap. The money axis carries its unit: "$15.0M", and "$15M" where the chart is drawn
+under 500px wide. So no note under the chart repeats the unit or the file the Sources line names. The
+note prints only a basis break; with none, nothing prints there.
+
+A visible Sources line closes the chart and names the model; an (i) beside it opens how the chart is
+drawn as a facts list (Data, EBITDA margin, Flags, LTM figures, Pro forma total debt). The payload works out and places every figure (`trend_chart.events`,
 `trend_chart.amendments`); the chart formats and positions them. `validate_memo.py` holds each flag,
 each box's figures and each box's labels to the payload.
 
@@ -466,44 +500,106 @@ each box's figures and each box's labels to the payload.
 
 The deal as underwritten and documented — it changes on amendment or restructure, not month to month.
 Sources: deal-context `static.*` plus the executed documents, and every element cites its document. A
-field the sources do not carry renders "not on file" (muted text, or the amber `.notice` for the
+field the sources do not carry renders "not on file" (muted text, or the warning callout, `.callout[data-tone="warning"]`, for the
 security summary) — NEVER invented, never estimated, never padded from general knowledge. Layout:
-Company beside Key terms, Transaction summary beside Security summary, Capital structure full width.
+Company full width with Key terms under it, Transaction summary beside Security summary, Capital
+structure full width.
 
-- **Company** — one paragraph from `static.business_profile` (what the company does, how it makes
-  money, the scale and retention or equivalent economics of the base), citing the underwriting memo
-  once, then two compact fact tables: ownership / management / footprint on the left; end markets /
-  concentration / key metrics on the right.
-- **Key terms** — the deal's economics as label:value rows from `static.facility`, each row citing the
-  executed document that sets it: borrowers, lenders / agent, guarantors, closing date, facility and
+- **Company** — the report layout: one lead paragraph on what the company does (prose
+  `DEAL_COMPANY_PROFILE`), then each section with its text on the left and its table on the right,
+  the heading level with the top of the table; it stacks below 760px. **Business model:** prose
+  `COMPANY_BUSINESS_MODEL` beside a table card, "Revenue by business channel", the month on a grey
+  line under the title and the total on the right; one row per channel with its record description
+  under the name, its revenue in dollars and its share, each figure traced to the month's detail file
+  (`borrower-config.detail_files`, read by `detail_shares.py`). With no detail file the record's
+  channels print with their descriptions and no figures. **Customers and end markets:** prose
+  `COMPANY_CUSTOMERS` and the customer concentration bar (the five largest customers and the largest
+  single customer: the month's customer detail file, or else `customers.concentration_figures` as the
+  deal record copies them from the underwriting memo, with their year and document), beside the end
+  markets table (market and description, then its demand drivers). **Ownership and structure:** a
+  facts list (element 12). **Management:** a table, each officer with the title under the name. Each
+  section closes with one sources line, set right, documents separated by semicolons. A section the
+  deal record does not carry is left out; the card prints no "not on file" lines. The prose boxes do
+  not repeat the tables' figures.
+- **Key terms** — the deal's economics as label:value rows from `static.facility`, in ONE table so
+  every value lines up. Each row cites the document setup read the term from
+  (`static.facility.term_sources`): the credit agreement, an amendment, a separate security or
+  guaranty agreement, a fee letter, a closing workbook or the IC memo, never the agreement by
+  default. Where several documents state a term, the fund's order of precedence (borrower-config
+  `term_source_precedence`, else: later executed amendment, separate executed agreement on the
+  subject, credit agreement, closing documents, deal memo, setup's estimate) picks the one the row
+  shows; its box lists the others, says which agree and what each outranked one says, and the row
+  reads "sources differ" when they disagree. Precedence decides only between documents that state
+  the same thing: parts that different documents state (a fee letter's fee types, a sources and uses'
+  closing fees) layer into one value, marked by `component`, and a higher document that is silent on
+  a part does not outrank a lower one's figure. Setup's own estimate is never a row's value. A term with no recorded document cites the deal record
+  alone; a row with no value cites nothing; a recorded source the memo cannot use is reported, not
+  dropped. Each term is in one of three states: a stated value; "None." only when an executed
+  document says so (else it prints the third state); "not stated in the documents on file", which
+  links nothing. A blank field is "not on file in the deal file" (the record has not recorded it
+  yet). An estimate setup worked out is never the row's value: the row reads "not stated in the
+  documents on file" and only its box shows the estimate and its basis, labelled as not a term.
+  The rows: borrowers, lenders / agent, guarantors, closing date, facility and
   accordions, maturity, amortization, cash interest rate, PIK rate, OID / closing fees, ongoing fees,
   exit or success fee, prepayment protection, ECF sweep, distributions basket, collateral, borrowing
   base (or "none" with the underwriting basis), and ONE financial-covenants summary row that
   deep-links to the Covenants tab — thresholds live there, not here. This card replaces the old
   collapsed Exposure box.
+  When setup lays the card out (`static.facility.key_terms_card`), it reads as the facility in one
+  strip of headline terms (label, value, grey note), then groups two to a row in the order a reader
+  asks: Facility and repayment, Parties, Pricing and fees, Security and covenants. Each row is a
+  label, a short value and a grey line under it. Closing fees are a table of fees whose total row
+  sums them, with any note under the total naming the total. A term the record does not carry is
+  left out rather than printed as "not on file". One sources line closes the card, set right,
+  documents separated by semicolons. Values sit in cells and chips, so they carry no underline; the
+  cell tints on hover.
 - **Transaction summary** — ONE paragraph in the fixed house pattern: facility and structure (each
   tranche and accordion with its fee mechanics) → lenders and agent → use of proceeds → pro forma
-  leverage at close with its EBITDA basis → security and guarantees. From `static.facility`, citing
-  the executed documents and the underwriting memo. An element the context does not carry (use of
-  proceeds is the common gap) is named as not on file in a `.notice`.
-- **Security summary** — who holds the loan, at what basis, as of period end. The holder rows restate
-  the EXECUTED LOAN DOCUMENTS — the agreement's parties clause and any assignment — never inferred
-  from fund names; the split across fund vehicles is LEFT UNDETERMINED unless a document
-  states it. Columns: hold at close (par) · cost as % of par (par net of any OID per the fee letter;
-  warrants are a separate instrument, not a discount) · amortized cost at close · principal
-  outstanding incl. PIK at period end (from the borrower's debt schedule or the model when the
-  loan-level balance is separable; otherwise it is an open request, said so) · fair value · enterprise
-  value · loan-to-EV. Marks and enterprise value come from fund accounting / the valuation process;
-  when absent they render "not on file" inside the amber sourcing notice that closes the card.
-- **Capital structure** — DEDUCED, and the heading says so. Rows in order: our instrument(s) from the
-  executed documents (rate, maturity, undrawn accordions noted); every other lender from the
-  borrower's debt schedule when one is delivered, each with its ranking against our lien — a surviving
-  prior lien is NAMED, with the collateral it sits on; an explicit UNATTRIBUTED RESIDUAL row bridging
-  the identified instruments to the model's funded-debt line — a balance the package does not explain
-  is a finding, stated, never hidden; the funded-debt total the Leverage numerator uses; memo rows
-  below the total for debt-like items that are not funded debt (tax liabilities, deferred revenue);
-  equity at book with its caveat named (restatement, goodwill share); total capitalization. Close with
-  one leverage-context line deep-linking the Covenants tab.
+  leverage at close with its EBITDA basis → security and guarantees. The writer reads the whole deal
+  record and the documents, not only `static.facility`, cites the executed documents and the
+  underwriting memo, and states what they contain. An element no source states is left out of the
+  paragraph; there is no "not on file" callout. A right-aligned sources line
+  closes the card.
+- **Security summary** — who holds the loan and at what basis, as a facts list (element 12) of what
+  the executed documents state: held at close (par), cost (par, or the stated percentage of par net
+  of any OID per the fee letter), any stated principal, mark or enterprise value, and the holder. The
+  holder restates the EXECUTED LOAN DOCUMENTS — the agreement's parties clause and any assignment —
+  never inferred from fund names; the split across fund vehicles is said to be not stated unless a
+  document states it. A figure no document states is left out, never estimated. No "as of" suffix
+  on the heading and no sourcing callout; a right-aligned sources line closes the card.
+- **Capital structure** — DEDUCED, said on the basis line, never in the heading. One card, laid out
+  as the agreed design: the text column on the left (the basis line, the debt and leverage read in
+  `DEAL_LEVERAGE_CONTEXT`, and the sponsor's equity at closing where the deal record holds
+  `static.sponsor_equity_at_close`), the "Claims on the company" card on the right, the sources line
+  under it, and the security package below.
+  - The card's title line names the period and the twelve months' EBITDA the multiples divide by:
+    "TTM" and the model row's own name, or "TTM Covenant EBITDA" when the leverage covenant is on
+    Covenant EBITDA and its certified ratio reproduces funded debt over that sum within 0.5%.
+  - A multiple's trace names the certified figure and the maximum only when the covenant tests the
+    same debt. When the covenant tests net debt, the trace says the multiple is gross and names the
+    net test's certified figure as the net test's.
+  - One table of claims at the month end, columns Layer · Ranking · period · × EBITDA, every column
+    holding for every row: each loan, ours first (its short name, the instrument's first clause; the
+    rate line `facility.rate_line` and maturity under it; its month-end balance: its principal off
+    its debt-service schedule, or the balance sheet's funded debt (the figure the leverage test
+    uses) when no other lender is named and the two agree within 0.5%, or when no schedule is on
+    file; its ranking in two words, second lien and unsecured read before first lien, "senior
+    secured" read as no rank; its multiple of EBITDA); "Other funded debt on the balance sheet" when
+    the balance sheet exceeds our principal and the named loans, all at the month end, by more than
+    0.5%, never folded into our loan and never negative; the total only with more than one debt row;
+    "Capital leases" as a memo row with no multiple when the balance sheet carries lease
+    liabilities outside funded debt; equity at book as the residual, labelled an accounting value,
+    with no multiple. No Notes column, no capitalization row, no equity market value.
+  - Without `facility.rate_line`, the loan's line under its name is the rate's first clause, never
+    the record's whole rate text.
+  - The amount funded at closing is never set against a month-end balance: on an amortizing loan
+    the gap is repayment, not unexplained debt. It sits in the balance's trace.
+  - Security package: Lien (with the guarantor), Collateral as a one-column list, Account control
+    and Documents, from `facility.security_package`; without it, the security sentence.
+  - Sources lines are right-aligned, names separated by semicolons. The card's line names the
+    documents its figures came from, each a link where the run has its address: the balance sheet,
+    the debt-service schedule when a balance comes from it, the compliance certificate, and the
+    deal record.
 
 ### Tab 3 — Covenants
 
@@ -517,11 +613,17 @@ template-identical in both places), then:
   line may say that is where obligations are tracked.
 
   The grid: certified-vs-model, BOTH sides assessed, each with its own status and headroom (engine
-  emits `status`/`headroom_*` and `cert_status`/`cert_headroom_*`), a Δ column explaining each gap in
-  one clause (definitional vs unreconciled), OR-logic explicit. Breaches and at-risk tests first. A
-  missing certificate or a covenant absent from it is stated as a finding, not skipped. Covenants whose
-  next scheduled test is MORE THAN 12 MONTHS out render only in a compact closing block titled "Not
-  tested within the next 12 months" — one row each, no stress rows, no strip chip.
+  emits `status`/`headroom_*` and `cert_status`/`cert_headroom_*`); each side's headroom is a
+  headroom bar (design system element 17) on the reference scale of −40% to +40%, hatched past
+  either end. A Δ column explains each gap in one clause that names its kind (rounding only, no gap,
+  definitional or unreconciled) and holds no figure; the writer's fuller explanation, when there is
+  one (`COVENANT_DELTA_DETAILS`), opens from an (i) beside it. No tinted box: amber is the at-risk
+  tone. The Result column uses the status words below (Pass, At-risk, Breach, Unresolved), and a
+  covenant with no result this period reads "Not tested". OR-logic explicit. Breaches and at-risk
+  tests first. A missing certificate or a covenant absent from it is stated as a finding, not skipped.
+  Covenants whose next scheduled test is MORE THAN 12 MONTHS out render only in a compact closing
+  block titled "Not tested within the next 12 months" — one row each, no stress rows, no strip chip;
+  with none, the block is left out.
 
   **Covenant history — its own COLLAPSED block inside this section.** One matrix: a row per financial
   covenant, a column per test date from that covenant's first test, each cell a pass / at-risk / breach
@@ -531,7 +633,9 @@ template-identical in both places), then:
   Not-evaluable months render "n/e", never pass or breach. The matrix is history, not news — collapsed
   by default, and nothing in it seats the strip.
 
-  **Forward stress — SITUATION-AWARE, from a confirmed menu.** Scenarios are DERIVED, never invented:
+  **Forward stress — SITUATION-AWARE, from a confirmed menu.** The room the tightest test has today is the
+  grid's headroom, so it is not repeated here, and the block's (i) shows only when the block holds a
+schedule step or a breakeven. Scenarios are DERIVED, never invented:
   (a) unchanged run-rate; (b) the plan met exactly; (c) one scenario per PRESSURED thesis pillar in
   deal-context, built by removing that pillar's planned contribution from the plan; (d) the breakevens.
   Cap: four. The monthly run puts this menu to the analyst in its run-start question (monthly-monitor
@@ -560,12 +664,30 @@ the right. Each review keeps its full content:
   YTD operating figure, months-to-floor, deferred-revenue cushion, one-time distortions flagged) and the
   collateral coverage detail.
 
-Statement controls fold only supported breakdowns; uncertain rows remain visible and unplaced.
+Statement controls fold only supported breakdowns; rows no standard line takes stay visible, carry no
+per-row tag, and are named once in a note under the table as shown as the borrower reports them. A
+heading row with no figure is not named there; the table's gap note names it as blank.
 Every line reveals all detail; print always includes every row in six-column panels regardless of
 screen state. Preserve stored signs and exact cell traces. Missing operands/definitions stay unavailable
 with reasons. Cash after debt service (defined) is a separate display measure, never engine free cash
 flow. Its optional `shared_definitions.statement_cash_after_debt_service_ref` must name an existing
-flow definition bound to the declared guarded model formula; do not invent a payment basis.
+flow definition bound to the declared guarded model formula; do not invent a payment basis. Without a
+usable definition no month can be filled, so its six lines are left out of the table and Data quality
+names them and says why.
+
+**What a statement table does not show is said in Data quality, not under the table.** Each blank cell
+keeps its own reason in its box. The lines and columns a table leaves blank or out are named once per
+statement in Data quality ("Income statement review — Not shown: …"), grouped by cause. A note under
+the table listing what is missing is a list of what the sources lack, which the OS design system's
+report rules leave out. Rows shown as the borrower reports them keep their
+one note under the table: that note says what IS shown.
+
+**Each review opens with its heading and a grey line, and closes with its sources.** The grey line
+under the heading gives the months shown, the summary columns and the unit ("Jan 2025 – Jun 2026,
+monthly, with FY2025, TTM and YTD 2026 · All figures in US dollars"). How a summary column is made lives in that
+column's own box; the source file goes in one right-aligned "Sources:" line that closes the review
+(the design system's rule). The review carries no method or lineage sentence and no
+"open any figure" hint.
 Leverage quotes only a unique configured covenant identity at its exact date/window/primitive; no
 model fallback for a missing declared test. Working-capital days quote archived points, not a new
 render-time calculation. Ratios and days never inherit money scaling.
@@ -578,7 +700,16 @@ render-time calculation. Ratios and days never inherit money scaling.
   the figure traces already resolve — no new URL derivation), what it is in one sentence written for
   a credit reader, and what it is dated or covers. A document the report relies on but cannot link is
   still listed, with its location described in words. The registry lists sources; it repeats no
-  figures.
+  figures. It is the design system's description table (element 30, as the Company card draws it):
+  the name with what it is under it, the date on the right. "Dated / covers" is a day, a month or a
+  span of months, never the deal record's note on why a file was chosen. Every file this month's
+  figures read is listed under Monthly reporting, the aging export included. The borrower's other
+  submissions follow, one row per file name with how many there are and the months they cover.
+- **The page footer** is one line: "Sources: every document this report rests on, each with its
+  link, is listed under Source documents ↗", the link jumping to this registry. It names no list of
+  its own.
+- **Source text carries no em-dash.** A source's hover, its box line and a month's source line read
+  "file - place": "1_Credit_Agreement.pdf - section FINANCIAL COVENANT, page 9".
 - **Data quality** — restatements, extraction/format limits, definition gaps (certificate
   vs model), basis breaks, budget absence, derived-CF reconciliation, capitalization policy. Honest but
   quarantined — the Overview only inherits a caveat if it changes a conclusion.
@@ -586,14 +717,18 @@ render-time calculation. Ratios and days never inherit money scaling.
   words. File names and month labels are fine; engine, module, config-key and file-format names are not
   (a reader cannot act on "path_in_store" or "aging_rows_do_not_sum_to_total"). When a note has a
   fix, say who does what in one clause — "ask the borrower for the signed certificate", "the monitor
-  needs the folder connected" — never a config edit or a command.
+  needs the folder connected" — never a config edit or a command. Each note opens with a short bold
+  heading, and a fact is said once: the run's notes print first, and the analyst's notes do not
+  repeat them. A note about a part of the page names what that part shows now.
 
 - **Flags & follow-ups** — numbered open items, each a borrower ask or an unresolved question, in THREE
   TIERS: (1) items touching covenant compliance or covenant trajectory; (2) missing REQUIRED deliverables
   (agreement-mandated reporting not received); (3) everything else. Within each tier, items with a dollar
   amount sort DESCENDING by amount; unvalued items follow the valued ones in severity order. Sort keys come
   from the carry-forward items' `category` and `amount_usd` fields when present; where absent, classify
-  from the item text. Numbering runs continuously across tiers.
+  from the item text. Numbering runs continuously across tiers. Each item ends with an ask or an open
+  question; a status with nothing to ask belongs in its home block. The list carries no sentence
+  explaining its order.
 
 ## Language contract — every reader-facing sentence
 
@@ -697,19 +832,19 @@ relational stories point-in-time rules miss, each still bounded by the Evidence 
 - **Cash flow / statement notes:** `emerging_trends`, `reclassifications` — as business facts.
 
 ## Style
-- **Palette & look (fixed for every borrower):** the teal family carried in the example's `:root`
-  — ink `#222222`, muted `#5c6f79`, hairline `#e4eaec`, page/wash `#F4F3F8`, navy `#222222`,
-  accent `#170B41`, accent-soft `#e9f2f4`, spot highlight `#eef4f5`, header wave gradient
-  `#155C39`→`#1f7a4d`; status greens/ambers/reds in the muted tones (`#1f7a4d` / `#8a5d09` / `#b23a2c`).
-  Type is Helvetica Neue; section headings are small uppercase letter-spaced eyebrow labels with a short
-  accent dash rule (not large bordered headings); cards use tight 5–6px radii with a subtle shadow;
-  tables have transparent headers with thin rules; stat chips carry a top accent border; covenant chips
-  lift on hover. Trend-chart series follow the same palette (net-revenue bars `#E0DEE9`, gross-profit
-  `#222222`, EBITDA `#1f7a4d`, opex `#8a5d09`, margin lines in accent/green/grey). Copy the example's
-  CSS/JS verbatim; never restyle per deal.
+- **Palette & look (fixed for every borrower):** the OS design system (`os.css`),
+  inlined whole into the template: shadcn zinc, Geist, light and dark. Indigo marks only what the
+  reader acts on (links, the selected tab and view, a traced cell). Every status is a glyph and the
+  memo's own word with a tone: pass → success, at-risk → warning, breach → danger, unresolved (to
+  confirm) → info, not tested → neutral — status pills (`.pill[data-tone]`), covenant chips
+  (`.covchips` > `.covchip[data-tone]`, legs in `.covlegs`), callouts (`.callout[data-tone]`), and a
+  KPI tile (`.kpi`) per collateral coverage cut. The tab bar is the system's underline
+  tabs, the Performance time basis its segmented tabs; trace boxes, chart tooltips and event boxes
+  are system popovers. Trend-chart colours are the system's chart tokens, read through CSS so dark
+  mode redraws them. Copy the template's CSS/JS verbatim; never restyle per deal.
 - **Collapse mechanics:** the two Overview metric boxes are collapsible cards (persistent header bar + teaser figure,
   chevron, body hidden until click) per the example's pattern. The chevron is a VISIBLE affordance —
-  at least 16px, accent-coloured, rotating on expand — not a decorative dot; a reader who cannot see
+  at least 16px, rotating on expand — not a decorative dot; a reader who cannot see
   that a box opens never opens it. The covenant strip is NEVER collapsible.
   `@media print` force-expands every collapsible (IC memos get printed); the trace-init JS runs on the
   full DOM so collapsed content keeps working traces when expanded.
@@ -725,7 +860,7 @@ relational stories point-in-time rules miss, each still bounded by the Evidence 
   class of error in the other direction. The engines' own prose (headlines, notes) is already in dollars,
   whatever the model's unit. A memo that understates a borrower a thousand-fold reads as a collapsing
   business. This rule governs figures written in PROSE. The engine-rendered statement tables display in
-  the borrower's own reporting unit and say so in the corner header ("($000)") and the basis line, and
+  the borrower's own reporting unit and say so in the corner header ("($000)") and the grey line under the heading, and
   the collateral table displays in $MM — the payload behind them, and every trace, stays exact dollars.
 
 ### Figure traces — ONE interaction, THREE visual patterns
@@ -734,14 +869,17 @@ The archived module JSONs carry per-figure `source_ref` and `calc` notes. Surfac
 trace, all the way to the ORIGINAL files. Nothing traceable ever looks like a hyperlink.
 
 - Trace data lives in INVISIBLE spans (no underline, no color — plain text): `span.trc` for a computed
-  figure (`data-calc` context, `data-steps` labeled value lines, `data-hops`), `span.srclink` for a
+  figure (`data-calc` context, `data-steps` labeled value lines, `data-hops` source lines), `span.srclink` for a
   direct-source figure (`data-href` + sheet/cells detail in `title`; NEVER a raw `<a href>` — host pages
   restyle and navigate real anchors), `span.srcmiss` when the source is known but its store link is
   unresolved.
+- `data-hops` is written as an inline list of source lines. The renderer writes each distinct line once,
+  in the memo's `#hop-table` JSON island, and leaves in `data-hops` the lines' places in that table;
+  the box reads them back with `window.hopRows`.
 - The CONTAINER is the control; init JS classifies each span's context:
   - in a TABLE CELL → the whole td/th is clickable (`.tcell`): hover tints the cell, click opens the
     box, the open cell stays highlighted;
-  - in a STAT CHIP (coverage chips) → the whole chip is the control, same behavior;
+  - in a STAT TILE (the coverage KPI tiles) → the value is the control, same behavior;
   - in PROSE (a sentence or bullet — no cell to highlight) → the span itself carries a thin neutral
     dashed mark (`.pmark`), the ONLY text-level marker in the memo.
   Selection feedback is per CONTAINER, not per row: hovering highlights the individual cell / chip
@@ -767,7 +905,9 @@ trace, all the way to the ORIGINAL files. Nothing traceable ever looks like a hy
   path). A memo link opens the file the way a dashboard link does; the plain path address
   downloads it, and put the workbook in the reader's Downloads folder. The box's hop links
   ("Open: <file>") and the section jump chips are the ONLY real anchors in the memo; nothing
-  bare-navigates — a reader always gets the box first, the file one click deeper.
+  bare-navigates — a reader always gets the box first, the file one click deeper. The one
+  exception is the Source documents registry, whose rows ARE the linked names (Tab 5): a
+  document's name there opens the document.
 
 ### Coverage is a contract — EVERY number answers when clicked
 
@@ -778,8 +918,9 @@ ROW and once per COLUMN so the payload stays small; the template JS composes eac
   (`<tr data-method>` states HOW the line is computed; computed rows — subtotals, ratios, bridges, every
   derived-CF line — also carry `data-steps`, the CURRENT month's arithmetic as labeled value lines,
   result last) and the month column header (a `trc` naming the model column + the package file that
-  supplied it, from source-map). A row with no `data-method` is transcribed — the renderer states "as
-  reported, transcribed from the package below". Never store per-cell payloads.
+  supplied it, from source-map). A row with no `data-method` is transcribed — the box states "As reported:
+  transcribed from the file linked below", or "transcribed as the borrower reported it" and that the
+  memo holds no link to that file. Never store per-cell payloads.
 - The YTD header states the sum rule and defers to the month headers for provenance.
 - A figure COMPUTED outside the tables — covenant model values, stress breakevens, headroom, burn,
   months-to-floor, coverage ratios, retention — carries its own standalone `trc` with its calculation
@@ -794,11 +935,12 @@ ROW and once per COLUMN so the payload stays small; the template JS composes eac
   re-binds the traces; a view the reader has not opened yet still answers when they do. The Collateral component table is
   traced the same way (rows = collateral-map component reads; columns = level / MoM / YoY / vs Budget,
   the moves as dollar-with-% pairs; the vs-Budget cells hop to the pinned budget workbook via budget-map
-  `balance_sheet_rows`); its coverage chips are chip-pattern traces. Covenant chips stay internal links —
+  `balance_sheet_rows`); its coverage tiles are traces. Covenant chips stay internal links —
   their values live in the Covenant detail & stress section.
 - Covenant THRESHOLDS and stress schedules `srclink` to the credit-agreement/amendment section they come
-  from (the same terms covenant-setup distilled into covenant-spec.json). The trend chart carries a
-  caption source line to the model.
+  from (the same terms covenant-setup distilled into covenant-spec.json). The trend chart ends with a
+  visible sources line to the model; how the chart is drawn opens from an (i) beside it as a facts
+  list.
 - A prose figure that merely RESTATES a table cell inherits the table's coverage — do not re-link it
   (every fact lives in exactly one place).
 

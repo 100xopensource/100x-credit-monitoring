@@ -60,7 +60,8 @@ TOKEN = re.compile(r"\{\{([A-Z_0-9]+)\}\}")
 PROSE_TOKENS = [
     "COLLATERAL_READ", "SUMMARY_UPDATE", "SUMMARY_LIQUIDITY",
     "SUMMARY_COLLATERAL", "SUMMARY_COVENANTS", "SUMMARY_OUTLOOK",
-    "DEAL_COMPANY_PROFILE", "DEAL_TRANSACTION", "DEAL_SECURITY_SOURCING",
+    "DEAL_COMPANY_PROFILE", "COMPANY_BUSINESS_MODEL", "COMPANY_CUSTOMERS",
+    "DEAL_TRANSACTION",
     "DEAL_LEVERAGE_CONTEXT", "COVENANT_OVERALL", "FORWARD_STRESS",
     "IS_OBSERVATIONS", "REVENUE_QUALITY_NOTES", "CF_OBSERVATIONS",
     "BS_OBSERVATIONS", "LIQUIDITY_READ", "AGING_READ",
@@ -79,7 +80,16 @@ SUMMARY_BOXES = [
 # placeholder prose; the outlook and collateral blocks may legitimately carry a
 # month with nothing to count, so only these three are held to it.
 SUMMARY_NEED_FIGURE = {"SUMMARY_UPDATE", "SUMMARY_LIQUIDITY", "SUMMARY_COVENANTS"}
-KEYED_PROSE = ["COVENANT_DELTAS", "CAPSTRUCTURE_NOTES", "DOCUMENT_NOTES"]
+KEYED_PROSE = ["COVENANT_DELTAS", "COVENANT_DELTA_DETAILS", "CAPSTRUCTURE_NOTES",
+               "DOCUMENT_NOTES"]
+# Keys an older prose.json may still carry for boxes the memo no longer has. They
+# are accepted and ignored, so a saved run re-renders instead of being refused.
+RETIRED_PROSE = ["DEAL_SECURITY_SOURCING", "DEAL_TRANSACTION_UNSTATED"]
+# Keyed boxes a layout change retired. The capital structure card has no Notes
+# column, so notes older prose wrote for it have nowhere to sit and are skipped
+# rather than refused. Every other keyed box still refuses an id the run has no
+# row for, because that is a mistyped id.
+RETIRED_KEYED_BOXES = ("CAPSTRUCTURE_NOTES",)
 ASSET_TOKENS = []
 
 # Where each box sits in the template, which decides what an EMPTY one renders:
@@ -90,8 +100,9 @@ BOX_CONTEXT = {
     "SUMMARY_UPDATE": "inline", "SUMMARY_LIQUIDITY": "inline",
     "SUMMARY_COLLATERAL": "inline", "SUMMARY_COVENANTS": "inline",
     "SUMMARY_OUTLOOK": "inline",
-    "DEAL_COMPANY_PROFILE": "inline", "DEAL_TRANSACTION": "inline",
-    "DEAL_SECURITY_SOURCING": "inline", "DEAL_LEVERAGE_CONTEXT": "inline",
+    "DEAL_COMPANY_PROFILE": "inline", "COMPANY_BUSINESS_MODEL": "inline",
+    "COMPANY_CUSTOMERS": "inline", "DEAL_TRANSACTION": "inline",
+    "DEAL_LEVERAGE_CONTEXT": "inline",
     "COVENANT_OVERALL": "inline", "FORWARD_STRESS": "inline",
     "IS_OBSERVATIONS": "list", "REVENUE_QUALITY_NOTES": "block",
     "CF_OBSERVATIONS": "list", "BS_OBSERVATIONS": "list",
@@ -107,13 +118,20 @@ COLLAPSE_EMPTY = {"REVENUE_QUALITY_NOTES": "REVENUE_QUALITY",
                   "OPEN_QUESTIONS": None}
 EMPTY_SENTENCE = "The analyst wrote nothing here for this month."
 
-STATUS_CLASS = {"pass": "pass", "at_risk": "atrisk", "at-risk": "atrisk",
-                "breach": "breach", "not_evaluable": "neu", "n/e": "neu", "unresolved": "atrisk"}
+# Each verdict's tone in the OS design system (a status pill or chip's data-tone): the
+# memo keeps its own words and the system draws the glyph and colour. "Unresolved" is
+# a verdict still to confirm, so it takes the dashed info tone.
+STATUS_TONE = {"pass": "success", "at_risk": "warning", "at-risk": "warning",
+               "breach": "danger", "not_evaluable": "neutral", "n/e": "neutral",
+               "unresolved": "info"}
 STATUS_WORD = {"pass": "Pass", "at_risk": "At-risk", "at-risk": "At-risk",
                "breach": "Breach", "not_evaluable": "Not tested", "n/e": "Not tested", "unresolved": "Unresolved"}
-# The fixed vocabulary the grid's Result column prints, and the chip it wears.
-RESULT_CLASS = {"PASS": "pass", "PASS (at-risk)": "atrisk", "NOT PASSED": "breach", "UNRESOLVED": "atrisk"}
+# The fixed vocabulary the grid's Result column prints, and the tone its pill wears.
+RESULT_TONE = {"PASS": "success", "PASS (at-risk)": "warning", "NOT PASSED": "danger", "UNRESOLVED": "info"}
 RESULT_RANK = {"NOT PASSED": 0, "PASS (at-risk)": 1, "PASS": 2}
+# The rule book's status words for the grid's Result column (report-structure.md -> Style).
+RESULT_WORD = {"PASS": "Pass", "PASS (at-risk)": "At-risk", "NOT PASSED": "Breach",
+               "UNRESOLVED": "Unresolved"}
 
 
 class RenderError(Exception):
@@ -144,6 +162,245 @@ def reader_prose(text):
 
 def esc(x):
     return html.escape("" if x is None else str(x), quote=True)
+
+
+# A deal-record term written as one run of clauses ("SOFR + 6.25%...; interest
+# payable monthly...; ... No PIK. Scheduled amortization...") reads as a block in a
+# table cell. Split where the record itself breaks the thought -- "; ", " -- " and a
+# sentence end -- and print one clause per bullet, the record's own words. A short
+# value, or one with a single clause, stays plain text.
+CLAUSE_LIST_MIN = 90
+# A word before a full stop that does not end a sentence: "e.g. Acme", "Inc. The",
+# "No. 4", "Jan. 15". A single letter ("J. Smith", "U.S.") is also never a break.
+_NOT_A_SENTENCE_END = {
+    "e.g", "i.e", "inc", "llc", "l.l.c", "ltd", "co", "corp", "no", "nos", "vs",
+    "approx", "st", "mr", "ms", "mrs", "dr", "sec", "art", "para", "fig", "u.s",
+    "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov",
+    "dec"}
+_WORD_BEFORE = re.compile(r"([A-Za-z][A-Za-z.]*)$")
+_OPENS, _CLOSES = "([{", ")]}"
+# A quotation, which is never split: "...", “...”, or '...' opened after a space or
+# bracket and closed before one -- so the apostrophe in "Borrower's" is not a quote.
+_QUOTED = re.compile(r'"[^"]*"|“[^”]*”|(?<![\w\'])\'[^\']+\'(?![\w])')
+
+
+def _abbreviation_before(s, i):
+    m = _WORD_BEFORE.search(s[:i])
+    if not m:
+        return False
+    word = m.group(1).lower()
+    return word in _NOT_A_SENTENCE_END or len(word.replace(".", "")) == 1
+
+
+def _clause_end(clause):
+    """The clause without its closing ';' or '.', unless the '.' ends 'Inc.'."""
+    clause = clause.strip().rstrip(";").rstrip()
+    if clause.endswith(".") and not clause.endswith("..") \
+            and not _abbreviation_before(clause, len(clause) - 1):
+        clause = clause[:-1].rstrip()
+    return clause
+
+
+def clause_lines(text):
+    """A long term's clauses, one per line; [text] when it is short or one clause.
+
+    Splits at "; ", " -- ", ", PLUS " (the record's capitalised conjunction, which
+    the next line keeps) and ". " before a capital, a digit or "$", never inside
+    brackets or a quotation, after a decimal (2.00% has no space) or after an
+    abbreviation. Each line keeps its words; only a trailing ";" or "." goes, and
+    its first letter is capitalised.
+    """
+    s = str(text or "").strip()
+    if len(s) < CLAUSE_LIST_MIN:
+        return [s]
+    quoted = set()
+    for m in _QUOTED.finditer(s):
+        quoted.update(range(m.start(), m.end()))
+    parts, start, depth, i = [], 0, 0, 0
+    while i < len(s):
+        ch = s[i]
+        if ch in _OPENS:
+            depth += 1
+        elif ch in _CLOSES:
+            depth = max(0, depth - 1)
+        cut = 0
+        if depth == 0 and i not in quoted:
+            if s.startswith("; ", i):
+                cut = 2
+            elif s.startswith(" -- ", i):
+                cut = 4
+            elif s.startswith(", PLUS ", i):
+                cut = 2
+            elif (ch == "." and s.startswith(". ", i)
+                  and re.match(r"\s*[A-Z0-9$]", s[i + 2:])
+                  and not _abbreviation_before(s, i)):
+                cut = 2
+        if cut:
+            parts.append(s[start:i + (1 if ch == "." else 0)])
+            i += cut
+            start = i
+            continue
+        i += 1
+    parts.append(s[start:])
+    lines = [c for c in (_clause_end(p) for p in parts) if c]
+    if len(lines) < 2:
+        return [s]
+    return [c[0].upper() + c[1:] for c in lines]
+
+
+# A cell in the Deal summary has a bounded size: the first clause as a headline,
+# then at most MAX_POINTS clauses as bullets, each cut at HEADLINE_CHARS the way the
+# deal record's own headline is cut (at a clause break past character 40, else at a
+# word, then " …"). A bracket listing three or more items ("(accounts; inventory;
+# equipment)") is lifted out of its line and printed as that line's sub-list. The
+# words are never changed: only split, lifted, cut or capitalised. Whatever is cut
+# stays readable in full in the cell's box.
+HEADLINE_CHARS = 160
+MAX_POINTS = 6
+LIST_MAX_ITEMS = 8
+LIST_ITEM_CHARS = 80
+_CUT_AT = re.compile(r",\s|\s[—–-]\s|:\s")
+# A cut line ends in "… more", on the line that was cut, so the reader sees which
+# line has more; the cell's box holds the whole text.
+MORE_MARK = ' <span class="more">… more</span>'
+# Words that open the qualification of a line. A line is never cut just before
+# one, because the qualification is usually the part a credit reader needs.
+_CONTRAST = re.compile(r"\b(but|however|although|though|whereas|yet|except|unless|"
+                       r"offset|partly|partially)\b", re.I)
+
+
+def _mark(html_line):
+    """An escaped line whose cut " …" becomes the visible "… more" mark."""
+    return html_line[:-2] + MORE_MARK if html_line.endswith(" …") else html_line
+
+
+def _cut(s, limit):
+    """`s` within `limit` characters, cut at a clause break or a word, and whether
+    it was cut. The cut never falls inside a bracket or a quotation, so a line
+    never ends on an unclosed "(" or "'": a bracket open at the limit is cut
+    before, and kept whole in the box."""
+    if len(s) <= limit:
+        return s, False
+    inside = set()
+    for m in _QUOTED.finditer(s):
+        inside.update(range(m.start() + 1, m.end()))
+    opened, open_at = [], {}
+    for i, ch in enumerate(s[:limit + 1]):
+        if ch in _OPENS:
+            opened.append(i)
+        elif ch in _CLOSES and opened:
+            opened.pop()
+        open_at[i] = opened[0] if opened else None
+    starts = [m.start() for m in _QUOTED.finditer(s) if m.start() < limit < m.end()]
+    starts += [open_at[limit]] if open_at.get(limit) is not None else []
+
+    def free(i):
+        return open_at.get(i) is None and i not in inside
+
+    head = s[:limit]
+    breaks = [m.start() for m in _CUT_AT.finditer(head) if m.start() > 40 and free(m.start())]
+    if starts and min(starts) > 40:
+        breaks.append(min(starts))
+    if breaks:
+        end = max(breaks)
+    else:
+        spaces = [i for i, ch in enumerate(head) if ch == " " and i > 0 and free(i)]
+        end = spaces[-1] if spaces else head.rfind(" ")
+    if _CONTRAST.search(s[end:]) and len(s) <= 2 * limit:
+        return s, False
+    return s[:end].rstrip(" ,;:") + " …", True
+
+
+def _top_level_split(s, sep):
+    """`s` split at `sep` outside any bracket."""
+    parts, start, depth = [], 0, 0
+    for i, ch in enumerate(s):
+        if ch in _OPENS:
+            depth += 1
+        elif ch in _CLOSES:
+            depth = max(0, depth - 1)
+        elif depth == 0 and s.startswith(sep, i):
+            parts.append(s[start:i])
+            start = i + len(sep)
+    parts.append(s[start:])
+    return parts
+
+
+def _lift_list(line):
+    """A line without its first top-level bracket that lists three or more items
+    ("; " twice), and those items; the line unchanged and [] when it has none."""
+    depth, opened = 0, None
+    for i, ch in enumerate(line):
+        if ch == "(":
+            if depth == 0:
+                opened = i
+            depth += 1
+        elif ch == ")" and depth:
+            depth -= 1
+            if depth == 0:
+                items = [x.strip() for x in _top_level_split(line[opened + 1:i], "; ")]
+                if len(items) >= 3:
+                    rest = line[:opened].rstrip() + " " + line[i + 1:].lstrip()
+                    rest = re.sub(r"\s+,", ",", re.sub(r"\s{2,}", " ", rest)).strip()
+                    return rest, [x[0].upper() + x[1:] for x in items if x]
+    return line, []
+
+
+def headline_points(text):
+    """A cell's text as lines -- [{"text", "items"}], the first the headline -- and
+    whether anything was cut (never: the Deal summary prints the whole text).
+
+    Every clause is kept and printed in full: the first as the headline, the rest as
+    bullets, a bracket list lifted under its line. Nothing is cut or hidden behind a
+    click, so a cell's box holds only its sources. A short value, or one with a
+    single clause and no bracket list, comes back as it was, one line.
+    """
+    s = str(text or "").strip()
+    lines = []
+    for clause in clause_lines(s):
+        words, items = _lift_list(clause) if len(s) >= CLAUSE_LIST_MIN else (clause, [])
+        lines.append({"text": words, "items": items})
+    return lines, False
+
+
+def headline_cell(text, first=None, escape=True):
+    """A cell's text as a headline line (div.hl) with its points as bullets
+    (ul.reclines.clauses), a bracket list nested under its line; or as it was when
+    it is one plain line. When anything was cut, a muted line under it says the
+    full text is in the cell's box -- the caller puts it there.
+
+    `first` wraps the headline -- the cell's trace or source link sits there, and
+    the cell is the control, so a click anywhere in it still opens the box.
+    """
+    lines, cut = headline_points(text)
+    plain = esc if escape else str
+
+    def e(x):
+        return _mark(plain(x))
+    head = e(lines[0]["text"])
+    head = first(head) if first else head
+    if len(lines) == 1 and not lines[0]["items"] and not cut:
+        return head
+    return (f'<div class="hl">{head}{_sub_list(lines[0]["items"], e)}</div>'
+            + _point_list(lines[1:], e))
+
+
+def _sub_list(items, e):
+    return ('<ul class="reclines clauses items">' + "".join(f"<li>{e(x)}</li>" for x in items)
+            + "</ul>") if items else ""
+
+
+def _point_list(lines, e):
+    return ('<ul class="reclines clauses">'
+            + "".join(f'<li>{e(x["text"])}{_sub_list(x["items"], e)}</li>' for x in lines)
+            + "</ul>") if lines else ""
+
+
+
+
+def full_text_box(text):
+    """The words a cell's box adds when the cell was cut: the value in full."""
+    return "\n\nFull text: " + str(text or "").strip()
 
 
 def usd(v):
@@ -225,8 +482,10 @@ def fig_text(f, sign=False):
 def _model_hops(payload, sheet):
     """One hop to the run's own workbook, for a header whose figures are read off it."""
     links = payload.get("links") or {}
-    name = os.path.basename(str(links.get("model_path_in_store") or "the model"))
-    return [{"t": f"{name} — {sheet}", "h": links.get("model_url")}]
+    name = os.path.basename(str(links.get("model_path_in_store") or ""))
+    t = SEP.join([f"Our model: {name}" if name else "Our model"] + ([sheet] if sheet else []))
+    return [{"t": t, "h": _web_url(links.get("model_url")), "m": True,
+             "n": "Our model" + (f", {sheet}" if sheet else ""), "f": name or "Our model"}]
 
 
 def hops_attr(f):
@@ -259,85 +518,413 @@ def _web_url(value):
         return None
 
 
-def _reference_text(ref):
-    path = str(ref.get("path_in_store") or "")
-    root = {"source": "Source folder", "store": "Results folder"}.get(ref.get("store"))
-    name = (f"{root} › {path}" if root and path else path) or "Source unresolved"
+# A source line in the trace box names the file the way the reader knows it -- its
+# own short name -- then where in it: the sheet and the cell, or the page and the
+# line. The folder path, the store's own label and the engine's status words stay
+# out of it: none of them helps a reader find the figure.
+SEP = " \u00b7 "
+_NOT_FOUND = "location in file not found"
+_FILE_NOT_FOUND = "Borrower's file not found"
+_SPREADSHEET = re.compile(r"\.(xlsx|xlsm|xlsb|xls|csv)$", re.I)
+_PERIOD = re.compile(r"(\d{4})-(\d{2})")
+
+
+def _ours(ref):
+    """Whether a hop names our own working file -- the model, a budget reshaped for
+    it, a monitor record -- rather than a document the borrower sent. The results
+    folder holds both; the borrower's documents sit in its `_docs` folder. A
+    borrower-certified figure, and a source that could not be located, are never
+    ours: our own files are always found."""
+    path = "/" + str(ref.get("path_in_store") or "").replace("\\", "/")
     if ref.get("kind") == "certified-transcription":
-        name = "Borrower-certified value — " + name
-    details = [str(ref[k]) for k in ("sheet", "section", "period") if ref.get(k)]
+        return False
+    if ref.get("store"):
+        return ref.get("store") == "store" and "/_docs/" not in path
+    return path == "/" and not ref.get("unlocated_reason")
+
+
+def _place(ref):
+    """Where in its file a hop points, in the reader's words: the cell, or the page
+    and the section or header it sits under ("p.1, AMORTIZATION CHANGE"). Never a
+    quote: a reader who doubts the figure opens the document at that page, so the
+    line points there rather than repeating a line from it. A hop the source map
+    could not place says so; a hop naming the whole file says nothing."""
+    if ref.get("cells"):
+        cells = str(ref["cells"])
+        return ("cells " if ("," in cells or ":" in cells) else "cell ") + cells
     if ref.get("page") is not None:
-        details.append(f"page {ref['page']}")
-    for key in ("quote", "status", "kind", "unlocated_reason"):
-        if ref.get(key) is not None:
-            details.append(f"{key.replace('_', ' ')}: {ref[key]}")
-    if path and not _web_url(ref.get("url")):
-        details.append("No supported web address configured")
-    return " — ".join([name] + details)
+        section = " ".join(str(ref.get("section") or "").split())
+        return f"p.{ref['page']}" + (f", {section}" if section else "")
+    if ref.get("status") == "unresolved" or ref.get("unlocated_reason"):
+        return _NOT_FOUND
+    return ""
+
+
+def _months(periods):
+    """Periods as months a reader scans: `2026-04..2026-06` and its neighbours read
+    `Apr\u2013Jun 2026`; a period that is not a month prints as given."""
+    months, other = set(), []
+    for p in periods:
+        found = _PERIOD.findall(str(p or ""))
+        if len(found) in (1, 2) and _PERIOD.fullmatch(str(p).split("..")[0]):
+            (y0, m0), (y1, m1) = found[0], found[-1]
+            a, b = int(y0) * 12 + int(m0) - 1, int(y1) * 12 + int(m1) - 1
+            months.update(range(a, b + 1) if 0 <= b - a < 240 else (a, b))
+        elif p and str(p) not in other:
+            other.append(str(p))
+    runs, ordered = [], sorted(months)
+    for m in ordered:
+        if runs and m == runs[-1][1] + 1:
+            runs[-1][1] = m
+        else:
+            runs.append([m, m])
+
+    def word(m, year=True):
+        return MONTH_ABBR[m % 12] + (f" {m // 12}" if year else "")
+    out = [word(a) if a == b else
+           f"{word(a, a // 12 != b // 12)}\u2013{word(b)}" for a, b in runs]
+    return ", ".join(out + other)
+
+
+# A ref names the input it supplies by the model row it reads, or -- for a
+# budget or a definition -- by the engine's key for it. The key prints as words.
+_ACRONYMS = {"ebitda": "EBITDA", "ttm": "TTM", "ytd": "YTD", "capex": "capex"}
+
+
+def _input_name(label):
+    """The input a hop supplies, in the reader's words, or None."""
+    text = " ".join(str(label or "").split())
+    if not text:
+        return None
+    if "_" in text or text == text.lower():
+        words = [_ACRONYMS.get(w.lower(), w) for w in text.replace("_", " ").split()]
+        text = " ".join(words)
+        text = text[0].upper() + text[1:]
+    return text
+
+
+def _file_hop(ref, label=None):
+    """One source as a line before merging: who holds it, its name, where in it, and
+    the input it supplies (`label`, printed when a figure has more than one)."""
+    path = str(ref.get("path_in_store") or "").replace("\\", "/")
+    name = os.path.basename(path)
+    ours = _ours(ref)
+    place = _place(ref)
+    if ref.get("kind") == "certified-transcription":
+        name = "Borrower-certified value: " + (name or "source file not identified")
+    elif ours:
+        name = ("Our model: " if not name or _SPREADSHEET.search(name)
+                else "Our records: ") + (name or "the model")
+    elif not name:
+        name = _FILE_NOT_FOUND
+        place = "" if place == _NOT_FOUND else place
+    # On a spreadsheet only a sheet names a place; a `section` there is an engine's word.
+    # With a page, the section prints beside the page (`_place`), so not here too.
+    where = ref.get("sheet") or (ref.get("section") if path and not _SPREADSHEET.search(path)
+                                 and ref.get("page") is None else None)
+    return {"_file": (bool(ours), name, str(where or ""), _web_url(ref.get("url"))),
+            "_place": place, "_period": ref.get("period"), "_path": path, "_label": label}
 
 
 def hop_list(hops):
+    """Trace hops as the box prints them: one line per distinct file, the borrower's
+    own document first and our model after it (`m: true`, printed greyed). A line
+    links where the file has a web address and is plain text where it has none."""
     out = []
     for h in hops:
         if not isinstance(h, dict):
             continue
-        where = h.get("sheet") or h.get("section")
-        name = os.path.basename(str(h.get("path_in_store") or "")) or "the model"
-        internal = bool(_INTERNAL_FILE.match(name))
-        if internal:
+        name = os.path.basename(str(h.get("path_in_store") or ""))
+        label = _input_name(h.get("label"))
+        ups = [_file_hop(u, label) for u in (h.get("upstream") or []) if isinstance(u, dict)]
+        if _INTERNAL_FILE.match(name):
             # The document this record was distilled FROM is the hop a reader can
-            # act on, and it is already carried as the upstream entry below.
-            if not (h.get("upstream") or []):
-                out.append({"t": _INTERNAL_WORDS, "h": None})
+            # act on. A record with none says what it stands for.
+            out.extend(ups or [{"t": _INTERNAL_WORDS, "h": None}])
         else:
-            t = _reference_text(h)
-            out.append({"t": t, "h": h.get("url"), "_c": str(h.get("cells") or ""),
-                        "_p": str(h.get("path_in_store") or "")})
-        for u in (h.get("upstream") or []):
-            if not isinstance(u, dict):
-                continue
-            out.append({"t": _reference_text(u), "_c": str(u.get("cells") or ""),
-                        "h": u.get("url"), "_p": str(u.get("path_in_store") or "")})
+            out.extend(ups + [_file_hop(h, label)])
         for coverage in h.get("coverage") or []:
             status = coverage.get("status")
             if status == "unmapped":
                 out.append({"t": f"{coverage['period']}: no package mapping recorded", "h": None})
             elif status == "dependency_missing":
-                out.append({"t": f"{coverage['period']}: missing dependency mapping — "
+                out.append({"t": f"{coverage['period']}: missing dependency mapping \u2014 "
                             + ", ".join(coverage.get("missing_sheets") or []), "h": None})
         if h.get("coverage_error"):
             out.append({"t": "Mapping coverage unavailable: " + str(h["coverage_error"]), "h": None})
     return collapse_hops(out)
 
 
-def collapse_hops(hops):
-    """Combine cells only for identical document, period and evidence descriptions."""
-    seen, groups, order = set(), {}, []
+def _join_places(places):
+    """Several places in one file as one phrase: its cells as one list, then any
+    page, then -- once -- that some lines could not be placed."""
+    cells, others, missing = [], [], False
+    for p in places:
+        if p == _NOT_FOUND:
+            missing = True
+        elif p.startswith("cell"):
+            for c in p.split(" ", 1)[1].split(","):
+                if c.strip() and c.strip() not in cells:
+                    cells.append(c.strip())
+        elif p and p not in others:
+            others.append(p)
+    named = ([("cells " if len(cells) > 1 or ":" in cells[0] else "cell ") + ", ".join(cells)]
+             if cells else []) + others
+    if missing:
+        named.append(f"other lines: {_NOT_FOUND}" if named else _NOT_FOUND)
+    return ", ".join(named)
+
+
+def _labelled(label, text, ours):
+    """A line prefixed with the input it supplies: `Revenue: monthly.xlsx ...`, and
+    for our own files `Revenue in our model: ...`."""
+    if not label:
+        return text
+    for said in ("Our model: ", "Our records: "):
+        if ours and text.startswith(said):
+            return f"{label} in {said[:-2].lower()}: {text[len(said):]}"
+    return f"{label}: {text}"
+
+
+def _month_series(hops):
+    """The borrower's monthly files, read at one place for one input, as one heading
+    and a link per month -- also where the place could not be found in any of them.
+    A figure read over twelve months otherwise prints twelve lines that differ only
+    in their month. Returns (series by its first hop, every hop a series took)."""
+    groups, order = {}, []
     for h in hops:
-        key = (h.get("t"), h.get("h"), h.get('_c'), h.get('_p'))
-        if key in seen:
+        ours, name, where, link = h.get("_file") or (True, None, None, None)
+        if ours or not link or not h.get("_period"):
             continue
-        seen.add(key)
-        # Preserve distinct documents; only combine cells within the same file.
-        series = (h.get('t'), h.get('h'), h.get('_p'))
-        g = groups.setdefault(series, [])
-        if not g:
-            order.append(series)
-        g.append(h)
+        key = (h.get("_label"), name, where, h["_place"])
+        if key not in groups:
+            groups[key] = []
+            order.append(key)
+        groups[key].append(h)
+    series, taken = {}, set()
+    for key in order:
+        g = groups[key]
+        links = list(dict.fromkeys(h["_file"][3] for h in
+                                   sorted(g, key=lambda h: str(h["_period"]))))
+        if len(links) < 2:
+            continue
+        label, name, where, place = key
+        months = []
+        for link in links:
+            periods = [h["_period"] for h in g if h["_file"][3] == link]
+            # each month's link names its own file and place on hover; the box sorts
+            # by `p` and folds in a file read for the same input at another place
+            months.append({"t": _months(periods), "h": link, "p": max(map(str, periods)),
+                           "f": SEP.join([p for p in (name, where, _bare_place(place)) if p])})
+        span = _months([h["_period"] for h in g])
+        if place.startswith(("cell", "p.")):
+            said = f"{(where + ' ') if where else ''}{place} in each month\u2019s {name}"
+        else:
+            said = SEP.join([f"each month\u2019s {name}"] + [p for p in (where, place) if p])
+        head = f"{label}, {span}: {said}" if label else f"{span}: {said}"
+        series[id(g[0])] = {"t": head, "h": None, "months": months,
+                            "i": label or g[0].get("_input") or "",
+                            "c": _bare_place(place)}
+        taken.update(id(h) for h in g)
+    return series, taken
+
+
+def _month_set(period):
+    """The months a period covers, to tell whether two hops were read for the same one."""
+    found = _PERIOD.findall(str(period or ""))
+    if len(found) in (1, 2):
+        (y0, m0), (y1, m1) = found[0], found[-1]
+        return set(range(int(y0) * 12 + int(m0), int(y1) * 12 + int(m1) + 1))
+    return {str(period or "")}
+
+
+def _tell_apart(hops):
+    """Two different files with the same short name, read for the same month, would
+    merge into one line with their places combined. Name each by as much of its
+    folder path as tells it apart (`Restated/Financials.xlsx`). The same name in
+    different months is the borrower's monthly file and keeps one line."""
+    files = [h for h in hops if h.get("_file") and h.get("_path")]
+    renamed = []
+    for h in files:
+        parts = h["_path"].split("/")
+        others = {o["_path"] for o in files
+                  if o["_file"][:2] == h["_file"][:2] and o["_path"] != h["_path"]
+                  and _month_set(o["_period"]) & _month_set(h["_period"])}
+        if not others:
+            continue
+        n = 2
+        while n < len(parts) and any(o.split("/")[-n:] == parts[-n:] for o in others):
+            n += 1
+        name = h["_file"][1]
+        renamed.append((h, name[:len(name) - len(parts[-1])] + "/".join(parts[-n:])))
+    for h, name in renamed:
+        h["_file"] = (h["_file"][0], name) + h["_file"][2:]
+    return hops
+
+
+def collapse_hops(hops):
+    """One line per distinct file: the months a file was read for merge into its
+    line, and its places merge with them. Sentences that stand where a file would
+    print once each. Our own files go last.
+
+    A figure worked out from more than one input names, on each line, the input
+    that file supplies, so two cells of one file print as two lines. One input read
+    from the same place in each month's file prints as one heading over its months'
+    links."""
+    hops = _tell_apart(hops)
+    if len({h.get("_label") for h in hops if h.get("_file")} - {None}) < 2:
+        hops = [dict(h, _label=None, _input=h.get("_label")) if h.get("_file") else h for h in hops]
+    series, taken = _month_series(hops)
+    groups, order = {}, []
+    for h in hops:
+        if id(h) in series:
+            key = ("series", id(h))
+            groups[key] = [series[id(h)]]
+            order.append(key)
+            continue
+        if id(h) in taken:
+            continue
+        key = (h["_file"] + (h.get("_label"),)) if h.get("_file") else (None, h.get("t"), h.get("h"))
+        if key not in groups:
+            groups[key] = []
+            order.append(key)
+        groups[key].append(h)
     out = []
-    for t in order:
-        g = groups[t]
-        cells = []
+    for key in sorted(order, key=lambda k: k[0] is True):
+        g = groups[key]
+        if key[0] == "series":
+            out.append(g[0])
+            continue
+        if key[0] is None:
+            out.append({"t": key[1], "h": _web_url(key[2])})
+            continue
+        ours, name, where, link, label = key
+        places = {}
         for x in g:
-            for c in str(x.get("_c") or "").split(","):
-                c = c.strip()
-                if c and c not in cells:
-                    cells.append(c)
-        cell_note = ""
-        if cells:
-            cell_note = " (" + ", ".join(cells) + ")"
-        out.append({"t": g[0]["t"] + cell_note, "h": _web_url(g[0].get("h"))})
+            places.setdefault(x["_place"], []).append(x["_period"])
+        parts = [name] + ([where] if where else [])
+        if ours:
+            # The model's cells already say which months they hold.
+            place = _join_places(places)
+            parts.append(place or _months(places.get("", [])))
+        else:
+            # The borrower sends one file a month: the months say which files, the
+            # places say where in each. Places read for the same months share them.
+            by_months = {}
+            for place, periods in places.items():
+                by_months.setdefault(_months(periods), []).append(place)
+            if len(by_months) == 1:
+                months, ps = next(iter(by_months.items()))
+                parts.extend([_join_places(ps), months])
+            else:
+                parts.append("; ".join(
+                    f"{_join_places(ps)} ({months})" if _join_places(ps) and months
+                    else _join_places(ps) or months for months, ps in by_months.items()))
+        parts = [p for p in parts if p]
+        hop = {"t": _labelled(label, SEP.join(parts), ours), "h": link}
+        hop.update(_source_fields(ours, name, where, label, places, link))
+        if ours:
+            hop["m"] = True
+        out.append(hop)
     return out
+
+
+# The trace box's SOURCES block prints one line per borrower file: a short name a
+# reader recognises on the left, the cells each input was read from on the right,
+# and the exact file name on hover. Our own model prints as one greyed line per
+# sheet with its cells month by month. These fields carry that; `t` stays the
+# whole sentence for anything that reads the hop as text.
+_NAMED_DOCS = [
+    (re.compile(r"credit[ _-]*agreement|facility[ _-]*agreement|loan[ _-]*agreement", re.I),
+     "Credit agreement"),
+    (re.compile(r"amendment", re.I), "Amendment"),
+    (re.compile(r"compliance[ _-]*cert", re.I), "Compliance certificate"),
+    (re.compile(r"\bic[ _-]*memo|investment[ _-]*committee", re.I), "IC memo"),
+    (re.compile(r"budget", re.I), "Budget"),
+]
+
+
+def _month_word(period):
+    found = _PERIOD.fullmatch(str(period or ""))
+    if not found or not 1 <= int(found.group(2)) <= 12:
+        return None
+    return f"{MONTH_ABBR[int(found.group(2)) - 1]} {found.group(1)}"
+
+
+def short_file_name(name, periods=(), one_file=False):
+    """A borrower file as the SOURCES line names it: a monthly reporting
+    spreadsheet by its month ("Jun 2026 package"), a named document by what it is
+    ("Credit agreement"), anything else by its own name without the extension.
+
+    A line with no link can stand for one file name in several month folders, and
+    then names their span ("May–Jun 2026 packages"). A line whose one link
+    covers several months is one file (`one_file`) and keeps its own name."""
+    months = sorted({p for p in periods if _month_word(p)})
+    stem = re.sub(r"\.[A-Za-z0-9]{1,5}$", "", str(name or "")).strip()
+    for pattern, said in _NAMED_DOCS:
+        if pattern.search(stem):
+            return said + (f", {_month_word(months[0])}" if len(months) == 1
+                           and said == "Compliance certificate" else "")
+    if _SPREADSHEET.search(str(name or "")) and months:
+        if len(months) == 1:
+            return f"{_month_word(months[0])} package"
+        if not one_file:
+            return f"{_months(months)} packages"
+    words = " ".join(stem.replace("_", " ").split())
+    return (words[:1].upper() + words[1:]) if words else "Source file"
+
+
+def _bare_place(place):
+    """A place without its noun: `cell B6` and `cells B5, B6` print as `B6`, `B5, B6`."""
+    place = (place or "").replace(f"other lines: {_NOT_FOUND}", "some cells not identified")
+    place = re.sub(r"(^|, )cells? (?=[A-Z]{1,3}\d)", r"\1", place)
+    return place.replace(_NOT_FOUND, "cell not identified")
+
+
+def _cell_range(cells):
+    """Cells of one column on adjacent rows as one range: W7, W8 -> W7:W8."""
+    parsed, out = [], []
+    for c in cells:
+        m = re.fullmatch(r"([A-Z]{1,3})(\d+)", c)
+        if not m:
+            return ", ".join(cells)
+        parsed.append((m.group(1), int(m.group(2))))
+    parsed.sort(key=lambda x: (len(x[0]), x[0], x[1]))
+    for col, row in parsed:
+        if out and out[-1][0] == col and out[-1][2] == row - 1:
+            out[-1][2] = row
+        else:
+            out.append([col, row, row])
+    return ", ".join(f"{c}{a}" if a == b else f"{c}{a}:{c}{b}" for c, a, b in out)
+
+
+def _source_fields(ours, name, where, label, places, link=None):
+    """The SOURCES line fields for one collapsed hop (see `short_file_name`)."""
+    periods = [p for ps in places.values() for p in ps if p]
+    fields = {"f": SEP.join([p for p in (name, where) if p])}
+    if ours:
+        title = re.sub(r"^(Our model|Our records|Borrower-certified value): ", "", name or "")
+        fields["f"] = SEP.join([p for p in (title, where) if p])
+        head = "Our records" if (name or "").startswith("Our records") else "Our model"
+        fields["n"] = head + (f", {where}" if where else "")
+        by_month = []
+        for place, ps in places.items():
+            for p in sorted({p for p in ps if p}, reverse=True) or [None]:
+                by_month.append([_month_word(p) or (_months([p]) if p else ""), _bare_place(place)])
+        fields["cp"] = by_month
+        return fields
+    if (name or "").startswith("Borrower-certified value: "):
+        fields["f"] = name[len("Borrower-certified value: "):]
+        fields["n"] = "Borrower-certified value"
+    else:
+        fields["n"] = short_file_name(name, periods, one_file=bool(link))
+    fields["c"] = _bare_place(_join_places(list(places)))
+    if label:
+        fields["i"] = label
+    months = sorted({p for p in periods if _month_word(p)})
+    if months:
+        fields["p"] = months[-1]
+    return fields
 
 
 # The file kinds SharePoint opens in an Office viewer, and the prefix each one
@@ -550,21 +1137,24 @@ def trc(f, text=None, sign=False):
             f'data-hops=\'{hops_attr(f)}\'>{text or fig_text(f, sign)}</span>')
 
 
-def trc_raw(text, calc, hops=None, steps=None):
-    """A traced figure the payload carries as a block rather than as a figure leaf."""
-    attrs = [f'data-calc="{mth(calc)}"']
+def trc_raw(text, calc, hops=None, steps=None, full=None):
+    """A traced figure the payload carries as a block rather than as a figure leaf.
+    `full` is a cut cell's whole value, which the box prints after the method."""
+    box = mth(calc) + (esc(full_text_box(full)) if full else "")
+    attrs = [f'data-calc="{box}"']
     if steps:
         attrs.append("data-steps='" + esc(json.dumps(steps, sort_keys=False)) + "'")
     attrs.append("data-hops='" + esc(json.dumps(hops or [], sort_keys=True)) + "'")
     return f'<span class="trc" {" ".join(attrs)}>{text}</span>'
 
 
-def srclink(ref, text, stores, detail=None):
+def srclink(ref, text, stores, detail=None, full=None):
     """A DIRECT-SOURCE figure or citation: the file it came from, and its link.
 
     Nothing here looks like a hyperlink -- the span carries the link and the
     container is the control -- and a ref whose store the envelope does not carry
-    renders as `srcmiss`: named, no link, still answering when clicked.
+    renders as `srcmiss`: named, no link, still answering when clicked. `full` is
+    the whole text of a cell that was cut, which the box prints last.
     """
     if not isinstance(ref, dict):
         return text
@@ -577,15 +1167,34 @@ def srclink(ref, text, stores, detail=None):
                         if key in ("section", "page") else str(ref[key]))
     if detail:
         bits.append(detail)
-    quote_text = str(ref.get("quote") or "").strip()
+    # A cited page or cell is where the reader looks; the quote is not repeated.
+    quote_text = ("" if ref.get("page") is not None or ref.get("cells") is not None
+                  else str(ref.get("quote") or "").strip())
     if quote_text:
         bits.append(quote_text if len(quote_text) <= 220 else quote_text[:217] + "…")
     title = str(ref.get("name") or "the source document")
+    # A ref named by its stored address ("source:Deal/06 Monitoring/.../x.xlsx") shows
+    # the reader the file name, not the address.
+    if re.match(r"(?:source|store):", title):
+        title = os.path.basename(title.replace("\\", "/"))
     if bits:
-        title += " — " + ", ".join(bits)
+        title += " - " + ", ".join(bits)   # file - place: a source line carries no em-dash
+    if full:
+        title += full_text_box(full)
     cls = "srclink" if url else "srcmiss"
     href = f' data-href="{esc(url)}"' if url else ""
-    return f'<span class="{cls}"{href} title="{esc(title)}">{text}</span>'
+    file_name = os.path.basename(str(ref.get("path_in_store") or "").replace("\\", "/")) or str(ref.get("name") or "")
+    place = ", ".join(([f"p.{ref['page']}"] if ref.get("page") is not None else [])
+                      + ([str(ref["cells"])] if ref.get("cells") is not None else [])
+                      + ([str(ref["section"])] if ref.get("section") is not None else []))
+    said = ", ".join(([detail] if detail else []) + ([quote_text if len(quote_text) <= 220 else quote_text[:217] + "…"]
+                                                   if quote_text else []))
+    src = {"n": short_file_name(file_name or ref.get("name"), [ref.get("period")]), "c": place,
+           "f": SEP.join([p for p in (file_name or str(ref.get("name") or ""), ref.get("sheet")) if p]),
+           "q": said + (full_text_box(full) if full else "")}
+    # A citation that names no file at all keeps its title as its only line.
+    data = f" data-src='{esc(json.dumps(src, sort_keys=True))}'" if (file_name or url) else ""
+    return f'<span class="{cls}"{href} title="{esc(title)}"{data}>{text}</span>'
 
 
 def absent_note(rec):
@@ -727,11 +1336,11 @@ def render_pills(payload):
     traj = TRAJECTORY_WORDS.get(str(view.get("trajectory") or "").lower())
     said = f' &middot; {esc(traj)}' if traj else ""
     if watch in ("on", "yes", "true"):
-        pills.append(f'<span class="pill watch">On watchlist{said}</span>')
+        pills.append(f'<span class="pill" data-tone="warning">On watchlist{said}</span>')
     elif watch in ("off", "no", "false"):
-        pills.append(f'<span class="pill view">Not on watch{said}</span>')
+        pills.append(f'<span class="badge">Not on watch{said}</span>')
     elif traj:
-        pills.append(f'<span class="pill view">Trajectory{said}</span>')
+        pills.append(f'<span class="badge">Trajectory{said}</span>')
     return "".join(pills)
 
 
@@ -815,12 +1424,12 @@ def _chip_word(c):
     model_word = STATUS_WORD.get(st, str(c.get("status")))
     cert = str(c.get("cert_status") or "").lower()
     if not cert or cert == st:
-        return model_word, STATUS_CLASS.get(st, "neu")
+        return model_word, STATUS_TONE.get(st, "neutral")
     cert_word = STATUS_WORD.get(cert, cert)
     # Certificate and model disagree on the verdict itself: the chip wears the
-    # unresolved amber, because neither side's word has been proven yet.
+    # unresolved tone, still to confirm, because neither side's word has been proven yet.
     return (f"Certified {cert_word.lower()} · model {model_word.lower()}",
-            "atrisk")
+            "info")
 
 
 # An either/or group's verdict in the group's own words: a group is compliant or
@@ -855,18 +1464,18 @@ def render_strip(payload):
     settled = {str(g.get("id")): g for g
                in (payload["sections"]["covenant_strip"].get("either_or") or [])}
 
-    def chip(c, cls_extra=""):
+    def chip(c):
         word, tone = _chip_word(c)
-        return (f'<a class="covchip {tone}{cls_extra}" '
-                f'href="#sec-covenant"><span class="cdot"></span>'
+        return (f'<a class="covchip" data-tone="{tone}" href="#sec-covenant">'
                 f'{esc(_chip_name(c.get("short_name") or c.get("name")))} '
-                f'<b>{word}</b></a>')
+                f'<em>{word}</em></a>')
 
     out = ['<div class="card cov-strip">',
            f'  <h3>{esc(_pretty_period(payload["identity"]["period"]))} '
            '<span class="small muted" '
            'style="font-weight:400;text-transform:none;letter-spacing:0">'
-           f'{_strip_headline(chips)} · click for detail</span></h3>']
+           f'{_strip_headline(chips)}</span></h3>',
+           '  <div class="covchips">']
     for gid, legs in sorted(groups.items(), key=lambda kv: (kv[0] is None, kv[0] or "")):
         if gid is None:
             continue
@@ -882,23 +1491,18 @@ def render_strip(payload):
         # never the fallback -- the payload settles the label (memo_payload
         # .either_or_labels) and an unlabelled group is named for what it is.
         label = esc(str(g.get("label") or "Either/or test"))
-        out.append('  <div class="cov-overall-row">')
-        out.append(f'    <a class="covchip overall lead {STATUS_CLASS.get(st, "neu")}" '
-                   f'href="#sec-covenant"><span class="cdot"></span>{label} either/or '
-                   f'<b>{GROUP_WORD.get(st, STATUS_WORD.get(st, "Not tested"))}</b></a>')
-        out.append('  </div>')
-        out.append('  <div class="cov-legs">')
-        out += ["    " + chip(c) for c in legs]
-        out.append('  </div>')
+        out.append(f'    <a class="covchip" data-tone="{STATUS_TONE.get(st, "neutral")}" '
+                   f'href="#sec-covenant">{label} either/or '
+                   f'<em>{GROUP_WORD.get(st, STATUS_WORD.get(st, "Not tested"))}</em></a>')
+        out.append('    <div class="covlegs">')
+        out += ["      " + chip(c) for c in legs]
+        out.append('    </div>')
     # A covenant tested on its own stands beside the group, not under it: it is a
     # covenant of the agreement in its own right, its verdict governs as much as the
     # group's, and a smaller or plainer chip read as a lesser test. So it wears the
-    # same `overall lead` chip. Only the legs INSIDE a group render smaller.
-    rest = groups.get(None) or []
-    if rest:
-        out.append('  <div class="cov-rest">')
-        out += ["    " + chip(c, " overall lead") for c in rest]
-        out.append('  </div>')
+    # full-size chip. Only the legs INSIDE a group (.covlegs) render smaller.
+    out += ["    " + chip(c) for c in groups.get(None) or []]
+    out.append('  </div>')
     out.append('</div>')
     return "\n".join(out)
 
@@ -977,49 +1581,57 @@ def _mm_move(delta, rel, calc=None, hops=None):
     return f'<td class="n {tone}">{body}</td>'
 
 
-def _plan_cell(row, stores):
+def _plan_cell(row, stores, gap=None):
     """A pledged line against the pinned budget's plan for the same month.
 
     Reads like the MoM and YoY cells beside it — the dollar gap with the percentage
     alongside — and traces to the BUDGET workbook's own cells, because that is
     where the plan came from and not the model row on the same line. An empty cell
-    is a plan the budget does not carry, and Data quality says which case it is.
+    is a plan the budget does not carry; when the run recorded why, the cell's own
+    trace says so (the box has no footnote for it).
     """
+    if row.get("plan_abs") is None and gap:
+        return f'<td class="n small muted">{trc_raw("&mdash;", gap, [])}</td>'
     return _mm_move(row.get("plan_abs"), row.get("plan_pct"),
                     row.get("plan_calc"),
                     hop_list(refs_to_hops(row.get("plan_ref") or [], stores)))
 
 
+def _covenant_jump(href):
+    """A link to the covenant grid lands on its rows: each covenant's test and result."""
+    return ' data-jump-row="covenant"' if href == "#sec-covenant" else ""
+
+
+def jump_key(name):
+    """How a jump link and the row it lands on are matched: case and spacing aside.
+
+    The memo's jump script compares the same way, so a link the renderer judged
+    reachable is one the page can land on.
+    """
+    return " ".join(str(name or "").split()).lower()
+
+
 def render_collateral(payload):
     """What secures the loan: the cover it gives, and what is pledged behind it.
 
-    The coverage cuts lead as stat chips, because the ratio is what a reader takes
-    away; the components sit under them with the month's and the year's move in
-    dollars, with the percentage beside it -- collateral is recovery arithmetic, and
-    dollar moves add up across components while percentages do not.
+    The coverage cuts are KPI tiles under the section heading (render_snapshot_kpis);
+    the components sit here with the month's and the year's move in dollars, with the
+    percentage beside it -- collateral is recovery arithmetic, and dollar moves add up
+    across components while percentages do not.
     """
-    notes = "".join(absent_note(r) for r in absent_for(payload, "snapshot_collateral"))
+    notes = "".join(absent_note(r) for r in absent_for(payload, "snapshot_collateral")
+                    if r.get("kind") != "column_partial")
+    # A plan that covers only some components: the reason goes in each empty
+    # vs-Budget cell's trace, the place a blank cell answers why, not a footnote.
+    gap = " ".join(f'Not shown: {r.get("what")}. {r.get("reason")}'
+                   for r in absent_for(payload, "snapshot_collateral", {"column_partial"})) or None
     col = payload["sections"]["snapshot_collateral"].get("collateral")
     stores = payload.get("stores") or {}
     if not col:
         return notes or absent_note(
             {"what": "Collateral metrics",
              "reason": "the deal record does not say what secures the loan."})
-    chips = []
-    for c in (col.get("coverage_cuts") or []):
-        if c.get("coverage") is None:
-            continue
-        cls = " bad" if c["coverage"] < 1.0 else (" warn" if c["coverage"] < 1.25 else "")
-        refs = [ref for component in col.get("pledged_components") or []
-                if component.get("tier") in (c.get("counts") or [])
-                for ref in component.get("source_ref") or []]
-        hops = hop_list(refs_to_hops(refs + (col.get("secured_ref") or []), stores))
-        chips.append(
-            f'    <div class="cc{cls}">'
-            f'<div class="v">{trc_raw(ratio(c["coverage"]), c.get("calc"), hops)}</div>'
-            f'<div class="k">{esc(c.get("name"))}</div></div>')
-    chipbox = ("" if not chips else
-               '  <div class="covcov">\n' + "\n".join(chips) + '\n  </div>\n')
+    # The coverage cuts are KPI tiles under the section heading now (render_snapshot_kpis).
 
     period = _pretty_period(col.get("period"))
     mon = f'{str(period).split()[0][:3]} {str(period).split()[-1]}' \
@@ -1046,14 +1658,25 @@ def render_collateral(payload):
         for h, calc in heads)
 
     rows = []
+    bs_rows = {jump_key(r.get("model_row_label") or r.get("label"))
+               for r in (((payload["sections"].get("balance_review") or {})
+                          .get("table") or {}).get("rows") or [])}
     for c in (col.get("pledged_components") or []):
         if c.get("value") is None:
             continue
         hops = hop_list(refs_to_hops(c.get("source_ref") or [], stores))
         # Each component IS a balance-sheet row, and the levels live there: the
-        # label links to the statement rather than the memo repeating it.
-        label = (f'<a class="jumpname" href="#sec-bs">{esc(c.get("label"))} '
-                 f'<span class="arw">&#8599;</span></a>')
+        # label links to the statement rather than the memo repeating it. The link
+        # names the model lines it reads, and lands on them in the latest month; a
+        # component the balance sheet review does not show keeps its name unlinked,
+        # because an arrow always lands on a figure.
+        lines = [r for r in (c.get("model_rows") or []) if r]
+        if lines and all(jump_key(r) in bs_rows for r in lines):
+            label = (f'<a class="jumpname" href="#sec-bs" '
+                     f'data-jump-row="{esc("|".join(lines))}">{esc(c.get("label"))} '
+                     f'<span class="arw">&#8599;</span></a>')
+        else:
+            label = esc(c.get("label"))
         rows.append(
             f'<tr data-method="{mth(c.get("calc"))}">'
             f'<td>{label}</td>'
@@ -1062,7 +1685,7 @@ def render_collateral(payload):
                        hop_list(refs_to_hops(c.get("mom_ref") or [], stores)))
             + _mm_move(c.get("yoy_abs"), c.get("yoy"), "Current month against the same month last year.",
                        hop_list(refs_to_hops(c.get("yoy_ref") or [], stores)))
-            + _plan_cell(c, stores) + '</tr>')
+            + _plan_cell(c, stores, gap) + '</tr>')
     total = col.get("pledged_total")
     if total and total.get("value") is not None:
         hops = hop_list(refs_to_hops(total.get("source_ref") or [], stores))
@@ -1074,7 +1697,7 @@ def render_collateral(payload):
                        hop_list(refs_to_hops(total.get("mom_ref") or [], stores)))
             + _mm_move(total.get("yoy_abs"), total.get("yoy"), "Current total against the same month last year.",
                        hop_list(refs_to_hops(total.get("yoy_ref") or [], stores)))
-            + _plan_cell(total, stores) + '</tr>')
+            + _plan_cell(total, stores, gap) + '</tr>')
     table = ("" if not rows else
              '  <div class="tblwrap">\n  <table class="traced" data-money="mm">\n'
              f'    <thead><tr>{hdr}</tr></thead>\n'
@@ -1083,18 +1706,95 @@ def render_collateral(payload):
 
     # Keep the denominator visible; the security summary lives in its basis note.
     head = ""
-    lead_bits = []
-    if col.get("secured_debt") is not None:
-        lead_bits.append(f'Coverage is measured against '
-                         f'<b>{_mm(col["secured_debt"])}MM '
-                         f'{esc(_secured_word(col))}</b>.')
+    lead_bits = []   # the debt the cover is measured against is on each cover tile
     basis = col.get("funded_debt_note")
     if basis:
         lead_bits.append(esc(basis))
     if lead_bits:
         head = ('  <p class="small muted" style="margin:0 0 8px">'
                 + " ".join(lead_bits) + '</p>\n')
-    return head + chipbox + table + notes
+    return head + table + notes
+
+
+def _kpi(label, value, sub, tone=None):
+    toned = f' data-tone="{tone}"' if tone else ""
+    return (f'  <div class="kpi"{toned}>'
+            f'<div class="label">{label}</div><div class="value">{value}</div>'
+            f'<div class="sub">{sub}</div></div>')
+
+
+def _is_cash(component):
+    """Whether a pledged component is cash, for its own KPI tile. The collateral map's
+    "cash": true/false decides when set; otherwise the word "cash" anywhere in the label
+    or the model line, since deals name it differently ("Controlled cash", "Ending cash",
+    "Cash and cash equivalents"). Every cash line gets a tile."""
+    if isinstance(component.get("cash"), bool):
+        return component["cash"]
+    return any(re.search(r"\bcash\b", str(t or ""), re.I)
+               for t in [component.get("label")] + list(component.get("model_rows") or []))
+
+
+def render_snapshot_kpis(payload):
+    """The row of KPI tiles (design system element 7) under "Performance & collateral
+    metrics": revenue so far this year against the same months a year earlier, the cash
+    component(s), and every coverage cut against the debt the lien secures. The row wraps
+    rather than drop a cut: the Collateral box no longer repeats them, so a cut left out
+    of the row would be on no part of the page.
+
+    Every value is a figure the payload already carries, traced as it is in the boxes
+    below; a tile whose figure is missing is left out rather than shown empty.
+    """
+    tiles = []
+    for f in (payload["sections"].get("snapshot_performance") or {}).get("figures") or []:
+        if f.get("id") == "performance.revenue-ytd-vs-prior-year" and f.get("value") is not None:
+            tiles.append(_kpi("Net revenue, YTD", trc(f, pct(f["value"])), "vs prior year"))
+            break
+    col = (payload["sections"].get("snapshot_collateral") or {}).get("collateral") or {}
+    stores = payload.get("stores") or {}
+    for cash in (c for c in col.get("pledged_components") or []
+                 if _is_cash(c) and c.get("value") is not None):
+        hops = hop_list(refs_to_hops(cash.get("source_ref") or [], stores))
+        move = _mm_move(cash.get("mom_abs"), cash.get("mom"), "Current month against prior month.",
+                        hop_list(refs_to_hops(cash.get("mom_ref") or [], stores)))
+        move = re.sub(r"^<td[^>]*>|</td>$", "", move)
+        tiles.append(_kpi(esc(cash.get("label")), trc_raw(_mm(cash["value"]) + "MM", cash.get("calc"), hops),
+                          f"{move} MoM" if cash.get("mom_abs") is not None else "&nbsp;"))
+    debt = (f'{_mm(col["secured_debt"])}MM' if col.get("secured_debt") is not None else None)
+    for c in col.get("coverage_cuts") or []:
+        if c.get("coverage") is None:
+            continue
+        refs = [ref for component in col.get("pledged_components") or []
+                if component.get("tier") in (c.get("counts") or [])
+                for ref in component.get("source_ref") or []]
+        hops = hop_list(refs_to_hops(refs + (col.get("secured_ref") or []), stores))
+        # Under 1.00x the pledged assets do not cover the debt; under 1.25x the cover is
+        # thin. The tone always travels with a word (status pill), never colour alone.
+        tone, word = (("danger", "Under 1&times;") if c["coverage"] < 1.0 else
+                      ("warning", "Under 1.25&times;") if c["coverage"] < 1.25 else (None, None))
+        against = f"vs {debt}{'' if word else ' ' + esc(_secured_word(col))}" if debt else ""
+        sub = (f'<span class="pill" data-tone="{tone}">{word}</span> {against}' if word else against)
+        tiles.append(_kpi(f'{esc(c.get("name"))} cover', trc_raw(ratio(c["coverage"]), c.get("calc"), hops),
+                          sub or "&nbsp;", tone))
+    if not tiles:
+        return ""
+    return '<div class="kpis ov-kpis">\n' + "\n".join(tiles) + '\n</div>'
+
+
+def render_collateral_basis(payload):
+    """The (i) beside the Collateral box: what the lien covers, as a facts list
+    (element 12) with a sources line, when the collateral map lays it out in parts;
+    the map's single sentence otherwise."""
+    col = payload["sections"]["snapshot_collateral"].get("collateral") or {}
+    facts = [f for f in col.get("security_facts") or []
+             if isinstance(f, dict) and f.get("label") and f.get("value")]
+    if not facts:
+        return basis_note("collateral", esc(reader_prose(col.get("security_summary"))))
+    body = ('<dl class="facts">' + "".join(f'<dt>{esc(f["label"])}</dt><dd>{esc(f["value"])}</dd>'
+                                           for f in facts) + '</dl>')
+    sources = [esc(x) for x in col.get("security_sources") or [] if x]
+    if sources:
+        body += f'<div class="cp-foot">Sources: {"; ".join(sources)}</div>'
+    return basis_note("collateral", body)
 
 
 # The series the chart draws: net revenue and EBITDA as bars, EBITDA margin
@@ -1238,12 +1938,12 @@ def render_trend_lead(payload):
 
 
 def _event_line(ln):
-    """One line of an event's pop-out: its figure, traced, or why it is missing."""
+    """One line of an event's pop-out: its figure, traced, and the figure a document
+    stated beside it. A line the sources give no figure for prints nothing (show what the
+    sources contain)."""
     f = ln.get("figure")
-    body = (trc(f, sign=True) if f else
-            f'<span class="muted">{esc(ln.get("missing") or "not on file")}</span>')
-    row = f'<tr><th>{esc(ln.get("label"))}</th><td>{body}</td></tr>'
     st = ln.get("stated")
+    row = f'<tr><th>{esc(ln.get("label"))}</th><td>{trc(f, sign=True)}</td></tr>' if f else ""
     if st:
         row += (f'<tr class="tev-stated"><th>{esc(st.get("label", "").split(" — ")[0])}'
                 + (f', page {st["page"]}' if st.get("page") else "")
@@ -1380,6 +2080,9 @@ def _model_ref(payload):
 
 
 def render_trend_caption(payload):
+    """Under the chart: a visible sources line, and the method
+    as a facts list behind (i). The method used to sit behind a "Show sources" button
+    with the source in the same paragraph."""
     tc = payload["sections"]["trend_chart"]
     months = tc.get("months") or []
     ref = _model_ref(payload)
@@ -1387,20 +2090,25 @@ def render_trend_caption(payload):
     cited = srclink(ref, esc(ref["name"]), payload.get("stores") or {},
                     detail=f"{len(months)} monthly columns")
     word = tc.get("event_ebitda") or "EBITDA"
-    boxes = (" Each flag on the chart is an amendment, a waiver or an advance, on its month; "
-             "a click on it opens its box, whose LTM figures add up the twelve months to the "
-             "month end before it, off the same columns"
-             + (", with Adjusted EBITDA under its EBITDA, as the deal's files and record carry it"
-                if tc.get("adj_formula") else
-                ", and its EBITDA is the package's own Adjusted EBITDA" if word != "EBITDA" else "")
-             + ". An advance's pro forma total debt is the debt on the model's balance sheet at "
-             "the month end before it, net of OID, plus the amount advanced."
-             if tc.get("events") else "")
-    return (f'Chart reads the {len(months)} monthly columns of the monitoring model '
-            f'({span}): {cited}. EBITDA margin is EBITDA over net '
-            f'revenue in the same month.{boxes}'
-            + _trend_amendment_line(tc, payload.get("stores") or {}) + _trend_advance_line(tc))
-
+    facts = [("Data", f"The {len(months)} monthly columns of the monitoring model ({span})"),
+             ("EBITDA margin", "EBITDA over net revenue in the same month")]
+    if tc.get("events"):
+        facts += [("Flags", "An amendment, a waiver or an advance, on its month; a click opens its box"),
+                  ("LTM figures", "The twelve months to the month end before the event, off the same columns"
+                   + (", with Adjusted EBITDA under its EBITDA, as the deal's files and record carry it"
+                      if tc.get("adj_formula") else
+                      ", and its EBITDA is the package's own Adjusted EBITDA" if word != "EBITDA" else "")),
+                  ("Pro forma total debt", "The debt on the model's balance sheet at the month end before "
+                   "the advance, net of OID, plus the amount advanced")]
+    amend = _trend_amendment_line(tc, payload.get("stores") or {}).strip()
+    if amend:
+        facts.append(("Amendments", amend))
+    off = _trend_advance_line(tc).strip()
+    if off:
+        facts.append(("Advances off the chart", off.replace("Advances outside the chart's months: ", "")))
+    dl = "<dl class=\"facts\">" + "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in facts) + "</dl>"
+    return ('<div class="trend-foot">' + basis_note("trend", dl)
+            + f'<p class="cp-foot">Sources: {cited}</p></div>')
 
 def _trend_advance_line(tc):
     """The advances the window leaves out, by date, so a box nobody sees is still named."""
@@ -1445,46 +2153,556 @@ def _trend_amendment_line(tc, stores):
 NOT_ON_FILE_WORDS = "not on file in the deal file"
 
 
+NOT_REPORTED_WORDS = "not reported by the borrower"
+_LEADS_WITH_FIGURE = re.compile(r"^\s*[(\-+−]?\$?\s*\d")
+# A cell that says the record has no answer ("Not disclosed", "Not explicitly
+# titled") prints muted, so a reader skims past it the way they skim "not on file".
+_ABSENCE = re.compile(r"^\s*(?:not\b|none\b|no\b(?! \d))", re.I)
+SHARE_WORDS = {"customers": "Customer shares", "end_markets": "Segment shares",
+               "revenue_lines": "Revenue shares by line"}
+
+
+def _row_sources(fact, company, stores, sep=", ", cls="dsrc"):
+    """The row's "Sources:" line: each document named once, a link where the run has
+    its web address and plain text where it has none, the exact file name on hover.
+    A row with no document names the deal record, so it still answers when clicked."""
+    srcs = fact.get("sources")
+    if srcs is None:
+        # An older payload: the underwriting memo and the documents the record cites.
+        ref = company.get("source_ref")
+        srcs = ([ref] if ref else []) + [{"name": c} for c in fact.get("cited") or []]
+    out, said = [], set()
+    for s in srcs:
+        if not isinstance(s, dict) or not s.get("name"):
+            continue
+        filed = bool(s.get("path_in_store") or s.get("url"))
+        label = s.get("label") or (short_file_name(s["name"]) if filed else s["name"])
+        key = " ".join(str(label).split()).casefold()
+        if key in said:
+            continue
+        said.add(key)
+        out.append(srclink(s, esc(label), stores) if filed else esc(label))
+    if not out:
+        out = [srclink({"name": "The deal record"}, "the deal record", stores)]
+    elif not any('class="src' in o for o in out):
+        # Named documents with no file behind them still answer: the box says the
+        # record cites them.
+        out[0] = srclink({"name": "The deal record"}, out[0], stores,
+                         "the deal record cites " + "; ".join(
+                             s["name"] for s in srcs if isinstance(s, dict) and s.get("name")))
+    return f'<div class="{cls}">Sources: ' + sep.join(out) + "</div>"
+
+
+def _statements(lines, first_class="dp"):
+    """A fact's single statements, one per line: "Label: text", a long one as its
+    headline and its points, a list's items under their label."""
+    out = []
+    for n, line in enumerate(lines or []):
+        head = (f'<span class="dl">{esc(line["label"])}:</span> '
+                if line.get("label") else "")
+        body = ""
+        if line.get("text"):
+            parts = headline_points(reader_prose(line["text"]))[0]
+            e = lambda s: _mark(esc(reader_prose(s)))  # noqa: E731
+            body = (e(parts[0]["text"]) + _sub_list(parts[0]["items"], e)
+                    + _point_list(parts[1:], e))
+        notes = "".join(f'<div class="xs muted">{esc(reader_prose(x))}</div>'
+                        for x in line.get("notes") or [])
+        sub = ""
+        if line.get("items"):
+            sub = ('<ul class="reclines clauses">'
+                   + "".join(f"<li>{_mark(esc(reader_prose(i.get('text') or '')))}</li>"
+                             for i in line["items"] if i.get("text")) + "</ul>")
+        cls = first_class if n == 0 else "dp"
+        out.append(f'<div class="{cls}">{head}{body}{notes}{sub}</div>')
+    return "".join(out)
+
+
+def _colgroup(kinds):
+    return "<colgroup>" + "".join(f'<col class="{k}">' for k in kinds) + "</colgroup>"
+
+
+def _record_table(table, ref, stores):
+    """A deal-record list of like items as a table: one column per part, the record's
+    own words in each cell. A cell that opens with a figure carries the row's source,
+    so the figure answers when clicked."""
+    cols = table.get("columns") or []
+    kinds = (["c-name"] + ["c-mid"] * max(len(cols) - 2, 0) + ["c-text"])[:len(cols)]
+    head = "".join(f'<th class="{k}">{esc(c)}</th>' for k, c in zip(kinds, cols))
+    body = []
+    for cells in table.get("rows") or []:
+        tds = []
+        for text in cells:
+            if not text:
+                tds.append('<td class="dm">not stated</td>')
+                continue
+            shown = _mark(esc(reader_prose(text)))
+            if _LEADS_WITH_FIGURE.match(text):
+                shown = srclink(ref or {"name": "The deal record"}, shown, stores)
+            tds.append(f'<td class="dm">{shown}</td>' if _ABSENCE.match(text)
+                       else f"<td>{shown}</td>")
+        body.append("<tr>" + "".join(tds) + "</tr>")
+    return (f'<table class="dt">{_colgroup(kinds)}<tr>{head}</tr>'
+            + "".join(body) + "</table>")
+
+
+def _share_cell(f):
+    return trc(f, share(f.get("value"))) if f else ""
+
+
+def _share_caption(s):
+    """What the share is of and how much that is: the table's header line. A share
+    the borrower did not report has no table, so its line stands on its own."""
+    if s.get("status") != "computed":
+        return (f'<p class="dcap">{esc(SHARE_WORDS.get(s.get("kind"), "Shares"))}'
+                + (f' for {esc(s["month"])}' if s.get("month") else "")
+                + f": {NOT_REPORTED_WORDS}.</p>")
+    cap = (f'Share of {esc(s["month"])} {esc(s["measure"])}, '
+           + trc(s["total"], dollars(s["total"]["value"])))
+    if s.get("kind") == "customers" and s.get("top5"):
+        cap += " &middot; top 5: " + _share_cell(s["top5"])
+    if s.get("kind") == "revenue_lines":
+        cap += f' &middot; {s.get("count")} {esc(s.get("noun"))}'
+    return cap
+
+
+def _component(table, head=None, notes="", footer=""):
+    """One table as one block: its caption as the header, the table, any note on it,
+    and the row's sources as the footer."""
+    return ('<div class="dcomp">' + (f'<div class="dhead">{head}</div>' if head else "")
+            + table + notes + footer + "</div>")
+
+
+def _share_table(s):
+    """A share table the run worked out from the month's detail file: group rows
+    shaded with their total share, their items indented under them, a row whose
+    status is not in good standing tinted, and a total row of 100.0%."""
+    if not s:
+        return None
+    kind, computed = s.get("kind"), s.get("status") == "computed"
+    rows = s.get("rows") or []
+    if not computed and not rows:
+        return {"line": _share_caption(s)}
+    headers = [h for h in (s.get("headers") or []) if h] if computed else \
+        ["Segment and customers", "Share"]
+    has_status = len(headers) > 2
+    ncol = len(headers)
+    kinds = ["c-name", "n"] + (["c-text"] if has_status else [])
+    head = "".join(f'<th class="{k}">{esc(h)}</th>' for k, h in zip(kinds, headers))
+    # A table whose share column says the borrower did not report it needs no
+    # header saying so as well.
+    out = [f'<table class="dt" data-share="{esc(kind)}">{_colgroup(kinds)}<tr>{head}</tr>']
+    for r in rows:
+        t = r.get("type")
+        # Items indent under their group; a customer list has no groups.
+        cls = {"group": "dseg", "item": "ditem" if kind != "customers" else ""}.get(t, "")
+        if r.get("flag"):
+            cls = (cls + " dflag").strip()
+        name = esc(r.get("name"))
+        if r.get("tag"):
+            name += f' <span class="dtag">{esc(r["tag"])}</span>'
+        if r.get("share"):
+            cell = f'<td class="n">{_share_cell(r["share"])}</td>'
+        elif r.get("absent"):
+            cell = '<td class="n dm">not in this month\'s file</td>'
+        elif t == "group" and not computed:
+            cell = f'<td class="n dm">{NOT_REPORTED_WORDS}</td>'
+        else:
+            cell = '<td class="n"></td>'
+        status = (f'<td>{esc(r.get("status") or "")}</td>' if has_status else "")
+        out.append(f'<tr class="{cls}"><td>{name}</td>{cell}{status}</tr>'
+                   if cls else f"<tr><td>{name}</td>{cell}{status}</tr>")
+        for note in r.get("notes") or []:
+            out.append(f'<tr class="dund"><td colspan="{ncol}">'
+                       f'{esc(reader_prose(note))}</td></tr>')
+    tot = s.get("total_row") if computed else None
+    if tot:
+        said = "; ".join(trc(n["figure"], esc(n["text"])) for n in tot.get("note") or [])
+        note = f"<td>{said}</td>" if has_status else ""
+        out.append(f'<tr class="dtot"><td>{esc(tot.get("label") or "Total")}</td>'
+                   f'<td class="n">{_share_cell(tot.get("share"))}</td>{note}</tr>')
+    out.append("</table>")
+    return {"head": _share_caption(s) if computed else None, "table": "".join(out),
+            "notes": "".join(f'<p class="dnote">{esc(n)}</p>' for n in s.get("notes") or [])}
+
+
+def _company_fact_cell(fact, company, stores):
+    """One Company card row: its statements, then any table, then the statements
+    that read after the table, and last its sources line."""
+    # The sources line closes the row, under its last statement or table.
+    sources = _row_sources(fact, company, stores)
+    if "before" not in fact:
+        # An older payload: the record's lines, as statements.
+        lines = fact.get("lines") or [{"text": fact.get("value")}]
+        return _statements(lines) + sources
+    ref = next((s for s in fact.get("sources") or []
+                if isinstance(s, dict) and (s.get("path_in_store") or s.get("url"))),
+               company.get("source_ref"))
+    record = ({"table": _record_table(fact["table"], ref, stores)}
+              if fact.get("table") else None)
+    share_part = _share_table(fact.get("share"))
+    parts = [share_part, record] if fact.get("id") == "business_model" \
+        else [record, share_part]
+    parts = [x for x in parts if x]
+    lines = "".join(x["line"] for x in parts if "line" in x)
+    tables = [x for x in parts if "table" in x]
+    body = _statements(fact.get("before")) + lines
+    # Each table is one block; the row's sources close the last block. A row with
+    # no table keeps its sources as the plain line under its text.
+    for n, x in enumerate(tables):
+        last = n == len(tables) - 1
+        body += _component(x["table"], x.get("head"), x.get("notes", ""),
+                           sources if last else "")
+    body += _statements(fact.get("after"), first_class="dp dafter")
+    return body + ("" if tables else sources)
+
+
 def render_company_facts(payload):
+    """The Company card's rows, one under the other at the card's full width."""
     company = payload["sections"]["deal_company"]
     facts = company.get("facts") or []
     if not facts:
         return absent_note({"what": "The company facts",
                             "reason": "the deal record carries no company profile."})
-    out = []
+    stores = payload.get("stores") or {}
+    rows = []
     for column in ("left", "right"):
-        rows = []
         for f in facts:
             if f.get("column") != column:
                 continue
             if f.get("present"):
-                value = esc(reader_prose(f.get("value")))
-                cell = f'<td>{srclink(company.get("source_ref"), value, payload.get("stores") or {})}</td>'
+                cell = f'<td class="dcell">{_company_fact_cell(f, company, stores)}</td>'
             else:
                 cell = f'<td class="muted">{esc(NOT_ON_FILE_WORDS)}</td>'
             rows.append(f'      <tr><td class="muted">{esc(f.get("label"))}</td>'
                         f'{cell}</tr>')
-        if rows:
-            out.append('    <div><table class="facttable">\n'
-                       + "\n".join(rows) + '\n    </table></div>')
-    return "\n".join(out)
+    return '    <table class="facttable">\n' + "\n".join(rows) + '\n    </table>'
+
+
+def _short_money(v):
+    """A channel's revenue as a reader scans it: $1.50M, $500K, $950."""
+    a = abs(v)
+    # Round first, then pick the unit, so an amount just under a million reads in
+    # millions, never as a thousand K.
+    if round(a / 1e3) >= 1000 or a >= 1e6:
+        s = f"{a / 1e6:.2f}M"
+    elif round(a) >= 1000:
+        s = f"{round(a / 1e3):.0f}K"
+    else:
+        s = f"{round(a):,.0f}"
+    return ("-$" if v < 0 else "$") + s
+
+
+def _company_fact(payload, fid):
+    for f in payload["sections"]["deal_company"].get("facts") or []:
+        if f.get("id") == fid:
+            return f
+    return None
+
+
+def _cp_sources(fact, payload):
+    """A section's sources line: each document once, separated by semicolons, set to
+    the right under the section. The names are joined where the line is built, so a
+    document name or a link's data is never rewritten."""
+    return _row_sources(fact or {}, payload["sections"]["deal_company"],
+                        payload.get("stores") or {}, sep="; ", cls="cp-foot")
+
+
+def _cp_card(title, period, body, total=""):
+    """A table card: its title, the period on a grey line under it, any total on the
+    right, then the table (element 30 of the OS design system)."""
+    per = f'<div class="cp-per">{esc(period)}</div>' if period else ""
+    tot = f'<div class="cp-tot">Total <b>{total}</b></div>' if total else ""
+    return (f'<div class="cp-card"><div class="cp-card-h"><div><p class="cp-fig-t">'
+            f'{esc(title)}</p>{per}</div>{tot}</div><div class="cp-wrap">{body}</div></div>')
+
+
+def _cp_table(heads, rows, kinds, widths=None, share_kind=None):
+    """Rows of (cells); a cell is (html, class). The first column carries a name and
+    its description stacked; figures align right. `widths` gives each column's share
+    of the table in percent, as the agreed design sets it; without it the columns
+    split evenly. `share_kind` names a table of shares, so validate_memo.py finds it."""
+    ws = widths if widths and len(widths) == len(kinds) else [None] * len(kinds)
+    cols = "".join(f'<col class="{k}"' + (f' style="width:{w}%"' if w else "") + ">"
+                   for k, w in zip(kinds, ws))
+    th = "".join(f'<th class="{"r" if k == "n" else ""}">{esc(h)}</th>'
+                 for h, k in zip(heads, kinds))
+    body = "".join("<tr>" + "".join(f'<td class="{c}">{h}</td>' for h, c in r) + "</tr>"
+                   for r in rows)
+    mark = f' data-share="{esc(share_kind)}"' if share_kind else ""
+    return f'<table class="cp-t"{mark}><colgroup>{cols}</colgroup><tr>{th}</tr>{body}</table>'
+
+
+def _name_desc(name, desc=None):
+    d = f'<div class="cp-desc">{_mark(esc(reader_prose(desc)))}</div>' if desc else ""
+    return f'<div class="cp-name">{esc(name)}</div>{d}'
+
+
+def _record_rows(table):
+    """A record table as (name, description, the other cells)."""
+    cols = [c.casefold() for c in table.get("columns") or []]
+    out = []
+    for cells in table.get("rows") or []:
+        cells = list(cells) + [None] * (len(cols) - len(cells))
+        out.append((cells[0] or "", cells[1] if len(cells) > 1 else None, cells[2:]))
+    return cols, out
+
+
+def render_company_revenue(payload):
+    """Business model's table: revenue by channel for the month, in dollars and as a
+    share, each figure traced to the month's detail file. Without a detail file the
+    record's channels print with their descriptions and no figures."""
+    f = _company_fact(payload, "business_model")
+    if not f or not f.get("present"):
+        return ""
+    s, record = f.get("share") or {}, f.get("table") or {}
+    desc = {}
+    if record:
+        _, rr = _record_rows(record)
+        desc = {" ".join(str(n).split()).casefold(): d for n, d, _ in rr}
+    if s.get("status") == "computed":
+        rows = [r for r in s.get("rows") or [] if r.get("type") in ("group", "line")]
+        body = _cp_table(
+            ["Channel", "Revenue", "Share"],
+            [[(_name_desc(r["name"], desc.get(" ".join(str(r["name"]).split()).casefold())), ""),
+              (trc(r["share"], _short_money(r["amount"])) if r.get("amount") is not None
+               else "", "cp-fig"),
+              (trc(r["share"], share(r["share"].get("value"))), "cp-fig cp-second")]
+             for r in rows],
+            ["c-name", "n", "n"], [46, 30, 24], share_kind="revenue_lines")
+        total = trc(s["total"], dollars(s["total"]["value"]))
+        card = _cp_card(f"Revenue by {s.get('noun_one') or 'business channel'}",
+                        s.get("month"), body, total)
+    elif record:
+        _, rr = _record_rows(record)
+        card = _cp_card("Business channels", None,
+                        _cp_table(["Channel"], [[(_name_desc(n, d), "")] for n, d, _ in rr],
+                                  ["c-name"]))
+    else:
+        return '<div></div>' + _cp_sources(f, payload)
+    return card + _cp_sources(f, payload)
+
+
+def _cp_bar(top5_html, top5, big_html, period, share_kind=None):
+    mark = f' data-share="{esc(share_kind)}"' if share_kind else ""
+    return (f'<div class="cp-conc"{mark}><div><p class="cp-fig-t">Customer concentration</p>'
+            f'<div class="cp-per">{period}</div></div>'
+            f'<div class="cp-bar" role="img" aria-label="Five largest customers {share(top5)}">'
+            f'<i style="width:{top5 * 100:.1f}%;background:var(--chart-mono-1)"></i>'
+            '<i style="flex:1;background:var(--chart-mono-2)"></i></div>'
+            f'<div class="cp-scale"><span>Five largest customers &middot; <b>{top5_html}</b></span>'
+            f'<span>Largest single customer &middot; <b>{big_html}</b></span></div></div>')
+
+
+def render_company_concentration(payload):
+    """Customer concentration as one bar: the five largest customers' share and the
+    rest, the largest single customer on the scale. The month's customer detail
+    file when the borrower sends one; otherwise the concentration the deal record
+    states, with the document and year it comes from."""
+    f = _company_fact(payload, "customers") or {}
+    s = f.get("share") or {}
+    rows = [r for r in s.get("rows") or [] if r.get("share")]
+    if s.get("status") == "computed" and s.get("top5") and rows:
+        return _cp_bar(_share_cell(s["top5"]), s["top5"]["value"] or 0,
+                       _share_cell(rows[0]["share"]),
+                       esc(f'{s.get("month") or ""}, {s.get("measure") or ""}'),
+                       share_kind="customers")
+    c = f.get("concentration") or {}
+    if c.get("top5") is None:
+        return ""
+    ref = c.get("source") or {"name": "The deal record"}
+    stores = payload.get("stores") or {}
+    big = c.get("largest")
+    big_html = (srclink(ref, ("&le;" if c.get("largest_is_max") else "") + share(big, 0),
+                        stores) if big is not None else "not stated")
+    return _cp_bar(srclink(ref, share(c["top5"], 0), stores), c["top5"], big_html,
+                   esc(", ".join(x for x in (c.get("basis"), c.get("source_label")) if x)))
+
+
+def render_company_end_markets(payload):
+    """End markets as a table: each market with its description under the name, then
+    what drives its demand."""
+    f = _company_fact(payload, "end_markets")
+    if not f or not f.get("present"):
+        return ""
+    t = f.get("table")
+    s = f.get("share") or {}
+    if t:
+        cols, rr = _record_rows(t)
+        labels = t.get("columns") or []
+        heads = ["End market"] + labels[2:]
+        rows = [[(_name_desc(n, d), "")]
+                + [(_mark(esc(reader_prose(c or ""))), "") for c in rest] for n, d, rest in rr]
+        body = _cp_table(heads, rows, ["c-name"] + ["c-text"] * len(labels[2:]),
+                         [45, 55] if len(heads) == 2 else None)
+    elif s.get("rows"):
+        lines = [r for r in s["rows"] if r.get("type") in ("group", "line")]
+        if any(r.get("share") for r in lines):
+            rows = [[(_name_desc(r["name"]), ""),
+                     (_share_cell(r.get("share")) if r.get("share") else "", "cp-fig")]
+                    for r in lines]
+            body = _cp_table(["End market", "Share"], rows, ["c-name", "n"],
+                             share_kind="end_markets")
+        else:
+            # No detail file gives a share, so the column would be empty: list the markets.
+            body = _cp_table(["End market"], [[(_name_desc(r["name"]), "")] for r in lines],
+                             ["c-name"])
+    else:
+        return _cp_sources(f, payload)
+    return _cp_card("End markets", None, body) + _cp_sources(f, payload)
+
+
+def _cp_section(title, body):
+    """A one-column Company section with its heading. A fact the record does not
+    carry prints nothing, heading included."""
+    return f'<div class="cp-sec one"><h3>{esc(title)}</h3>{body}</div>' if body else ""
+
+
+def _cp_facts(f, payload, default_label):
+    """A fact's lines as a facts list (element 12), one label and one value each, and
+    its sources line. Empty when the fact has no line with text."""
+    items = []
+    for line in (f.get("before") or f.get("lines") or []):
+        text = line.get("text")
+        if not text:
+            continue
+        label = line.get("label") or default_label
+        items.append(f"<dt>{esc(label)}</dt><dd>{_mark(esc(reader_prose(text)))}</dd>")
+    if not items:
+        return ""
+    return '<dl class="cp-facts facts">' + "".join(items) + "</dl>" + _cp_sources(f, payload)
+
+
+def render_company_ownership(payload):
+    """The Ownership and structure section: a facts list, one label, one value."""
+    f = _company_fact(payload, "ownership")
+    if not f or not f.get("present"):
+        return ""
+    return _cp_section("Ownership and structure", _cp_facts(f, payload, "Ownership"))
+
+
+def render_company_management(payload):
+    """Management as a table: each officer with their title under the name, then the
+    other parts the record keeps for them."""
+    f = _company_fact(payload, "management")
+    if not f or not f.get("present"):
+        return ""
+    t = f.get("table")
+    if not t:
+        return _cp_section("Management", _cp_facts(f, payload, "Officer"))
+    cols = t.get("columns") or []
+    _, rr = _record_rows(t)
+    heads = ["Officer"] + cols[2:]
+    rows = [[(_name_desc(n, d), "")]
+            + [(_mark(esc(reader_prose(c))) if c else '<span class="muted">None stated</span>', "")
+               for c in rest] for n, d, rest in rr]
+    table = _cp_table(heads, rows, ["c-name"] + ["c-text"] * len(cols[2:]),
+                      [28, 32, 40] if len(heads) == 3 else None)
+    return _cp_section("Management",
+                       f'<div class="cp-card cp-full"><div class="cp-wrap">{table}</div></div>'
+                       + _cp_sources(f, payload))
 
 
 def _term_method(row):
-    """Where a facility term came from, and the note the deal background kept."""
-    base = (f'{row["label"]} as the deal background records it, from the executed '
-            'loan documents.')
+    """Where a facility term came from, and the note the deal background kept.
+
+    The payload says which document the row was read from and, when documents
+    disagree, which one the row shows and why (`method`)."""
+    base = row.get("method") or (f'{row["label"]} as the deal record states it.')
     return f'{base} {row["note"]}' if row.get("note") else base
 
 
-def _term_value(row):
+def _term_value(row, first=None):
+    """A term's value: a date said plainly, a long term a headline and its points."""
     v = row.get("value")
     if row.get("kind") == "date":
-        return esc(_pretty_when(v))
-    return esc(v)
+        return first(esc(_pretty_when(v))) if first else esc(_pretty_when(v))
+    return headline_cell(v, first=first)
+
+
+def render_key_terms_card(sec, card, stores):
+    """The card setup laid out: the headline strip, then the groups two to a row,
+    then one sources line. Each value answers with the place it was read from."""
+    def traced(x):
+        hops = hop_list(refs_to_hops([x["source_ref"]] if x.get("source_ref") else [],
+                                     stores))
+        method = x.get("method") or (f'{x.get("label") or "The term"} as the deal '
+                                     'record states it.')
+        out = trc_raw(esc(x["value"]), method, hops)
+        if x.get("conflict"):
+            out += ' <span class="muted">&middot; sources differ</span>'
+        return out
+
+    def fees(x):
+        body = "".join(f'<tr><td>{esc(f.get("name"))}</td><td class="n">'
+                       f'{esc(by_unit(f.get("amount"), "usd")) if f.get("amount") is not None else ""}'
+                       f'</td></tr>' for f in x["fees"])
+        if x.get("total") is not None:
+            n = len(x["fees"])
+            hops = hop_list(refs_to_hops([x["source_ref"]] if x.get("source_ref") else [],
+                                         stores))
+            steps = ([{"l": f.get("name"), "n": f.get("amount"), "u": "usd",
+                       **({"op": "+"} if i else {})} for i, f in enumerate(x["fees"])]
+                     + [{"l": "Total", "n": x["total"], "u": "usd", "op": "=", "res": True}])
+            total = trc_raw(esc(by_unit(x["total"], "usd")),
+                            f"The sum of the {n} fee{'s' if n != 1 else ''} above.",
+                            hops, steps)
+            body += f'<tr class="tot"><td>Total</td><td class="n">{total}</td></tr>'
+        notes = []
+        if x.get("total_stated") is not None:
+            notes.append(f"The deal record states a total of {by_unit(x['total_stated'], 'usd')}, "
+                         + ("which does not match the fees above."
+                            if x.get("total") is not None else
+                            "and not every fee has an amount, so the fees are not added up."))
+        if x.get("total_note"):
+            notes.append(x["total_note"])
+        note = "".join(f'<div class="kx-sub kx-totnote">{esc(t)}</div>' for t in notes)
+        return f'<table class="kx-fees">{body}</table>{note}'
+
+    def row(x):
+        if x.get("fees"):
+            val = fees(x)
+        elif x.get("link"):
+            val = esc(x["value"])
+        else:
+            val = traced(x)
+        sub = x.get("sub")
+        if x.get("link"):
+            sub = (esc(sub or "") + f' <a class="jumpname" href="{esc(x["link"])}"'
+                   f'{_covenant_jump(x["link"])}>'
+                   f'Covenants tab <span class="arw">&#8599;</span></a>')
+        else:
+            sub = esc(sub) if sub else ""
+        sub = f'<div class="kx-sub">{sub}</div>' if sub else ""
+        return (f'        <tr><td class="kx-l">{esc(x.get("label"))}</td>'
+                f'<td class="kx-v">{val}{sub}</td></tr>')
+
+    strip = "".join(
+        f'    <div class="cc"><span class="k">{esc(x.get("label"))}</span>'
+        f'<span class="v">{traced(x)}</span>'
+        + (f'<span class="s">{esc(x["note"])}</span>' if x.get("note") else "")
+        + "</div>\n" for x in card.get("strip") or [])
+    groups = "".join(
+        f'    <div class="kx-g">\n      <h3>{esc(g.get("title"))}</h3>\n'
+        f'      <table class="kx-t">\n' + "\n".join(row(x) for x in g["rows"])
+        + '\n      </table>\n    </div>\n' for g in card.get("groups") or [])
+    names = [srclink(s["ref"], esc(s["name"]), stores) if s.get("ref") else esc(s["name"])
+             for s in card.get("sources") or []]
+    foot = (f'  <div class="kx-foot">Sources: {"; ".join(names)}</div>\n' if names else "")
+    return ('<div class="card kt kx">\n'
+            + (f'  <div class="kx-strip">\n{strip}  </div>\n' if strip else "")
+            + f'  <div class="kx-grid">\n{groups}  </div>\n' + foot + '</div>')
 
 
 def render_deal_terms(payload, stores):
+    sec = payload["sections"]["deal_terms"]
+    if sec.get("card"):
+        return render_key_terms_card(sec, sec["card"], stores)
+    # One table, so every value lines up.
+    return '<div class="card kt">\n' + _render_term_rows(payload, stores) + '\n</div>'
+
+
+def _render_term_rows(payload, stores):
     sec = payload["sections"]["deal_terms"]
     rows = sec.get("rows") or []
     if not rows:
@@ -1493,111 +2711,253 @@ def render_deal_terms(payload, stores):
                             "reason": "the deal record carries no facility terms."})
 
     def tr(row):
-        cell = _term_value(row)
+        refs = row.get("source_ref")
+        refs = [refs] if isinstance(refs, dict) else (refs or [])
+        if not row.get("present") and refs:
+            # Not stated in any document, but setup worked out an estimate: the
+            # row says not stated, and only its box carries the estimate.
+            traced = trc_raw(_term_value(row), _term_method(row),
+                             hop_list(refs_to_hops(refs, payload.get("stores") or {})))
+            return (f'      <tr><td class="muted">{esc(row.get("label"))}</td>'
+                    f'<td class="muted">{traced}</td></tr>')
         if not row.get("present"):
             return (f'      <tr><td class="muted">{esc(row.get("label"))}</td>'
-                    f'<td class="muted">{cell}</td></tr>')
+                    f'<td class="muted">{esc(row.get("value"))}</td></tr>')
         # The term is read off the deal background rather than computed, and the
         # trace says so when clicked -- a figure with no answer is one a reader
         # cannot check. The background file itself is never named to the reader.
-        refs = row.get("source_ref")
-        refs = [refs] if isinstance(refs, dict) else (refs or [])
-        traced = trc_raw(cell, _term_method(row),
-                         hop_list(refs_to_hops(refs, payload.get("stores") or {})))
+        hops = hop_list(refs_to_hops(refs, payload.get("stores") or {}))
+        # A cut term's box holds its whole value after the method.
+        full = (row.get("value") if row.get("kind") != "date"
+                and headline_points(row.get("value"))[1] else None)
+        if row.get("table"):
+            # Several fees, each with its terms: a table, every cell answering with
+            # the term's own trace.
+            t = row["table"]
+            cells = "".join(
+                "<tr>" + "".join(f"<td>{trc_raw(_mark(esc(c)), _term_method(row), hops)}</td>"
+                                 for c in r) + "</tr>" for r in t.get("rows") or [])
+            table = (f'<table class="dt">{_colgroup(["c-name", "c-text"])}<tr>'
+                     + "".join(f'<th>{esc(c)}</th>' for c in t.get("columns") or [])
+                     + f"</tr>{cells}</table>")
+            return (f'      <tr><td class="muted">{esc(row.get("label"))}</td>'
+                    f'<td>{_component(table)}</td></tr>')
+        traced = _term_value(row, first=lambda s: trc_raw(s, _term_method(row), hops,
+                                                          full=full))
+        if row.get("conflict"):
+            # The box says which document the row shows and lists the others.
+            traced += ' <span class="muted">&middot; sources differ</span>'
         return (f'      <tr><td class="muted">{esc(row.get("label"))}</td>'
                 f'<td>{traced}</td></tr>')
 
-    half = (len(rows) + 1) // 2
-    left = [tr(r) for r in rows[:half]]
-    right = [tr(r) for r in rows[half:]]
+    # One table, so every value starts at the same place. Two tables sized their
+    # columns apart, and stacked in a half-width cell the second one's values
+    # started further right, after a gap.
+    body = [tr(r) for r in rows]
     cov = sec.get("covenant_summary_row") or {}
     if cov:
         value = (esc(cov.get("value")) if cov.get("present")
                  else esc(NOT_ON_FILE_WORDS))
-        right.append(
+        body.append(
             f'      <tr><td class="muted">{esc(cov.get("label") or "Financial covenants")}'
             f'</td><td>{value} &mdash; the thresholds and this month\'s result are on '
-            f'the <a class="jumpname" href="{esc(cov.get("link") or "#sec-covenant")}">'
+            f'the <a class="jumpname" href="{esc(cov.get("link") or "#sec-covenant")}"'
+            f'{_covenant_jump(cov.get("link") or "#sec-covenant")}>'
             f'Covenants tab <span class="arw">&#8599;</span></a></td></tr>')
-    return ('    <div><table>\n' + "\n".join(left) + '\n    </table></div>\n'
-            '    <div><table>\n' + "\n".join(right) + '\n    </table></div>')
+    return '    <table>\n' + "\n".join(body) + '\n    </table>'
 
 
-def render_transaction_gaps(payload):
-    gaps = payload["sections"]["deal_transaction"].get("gaps") or []
-    if not gaps:
-        return ""
-    words = [str(g.get("words") or g.get("id")) for g in gaps]
-    said = words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
-    return (f'  <div class="notice"><b>Not on file:</b> no document in this deal '
-            f'record states {esc(said)}. Those elements are left out of the '
-            f'paragraph rather than assumed.</div>')
-
-
-def render_transaction_sources(payload, stores):
-    srcs = payload["sections"]["deal_transaction"].get("sources") or []
-    if not srcs:
-        return ("The paragraph above rests on the deal record; no executed document "
-                "is named for it.")
+def render_sources_line(refs, stores):
+    """The right-aligned sources line under a Deal summary card: names only,
+    separated by semicolons."""
     cited = []
-    for s in srcs:
+    for s in refs:
         label = esc(s.get("name"))
         if s.get("dated"):
             label += f' ({esc(_pretty_when(s["dated"]))})'
         cited.append(srclink(s, label, stores))
-    return "Sources: " + ", ".join(cited) + "."
+    return ("Sources: " + "; ".join(cited)) if cited else ""
 
 
-def render_security_asof(payload):
-    as_of = payload["sections"]["deal_security"].get("as_of")
-    return "" if not as_of else f'&middot; as of {esc(as_of)}'
+def render_transaction_sources(payload, stores):
+    return render_sources_line(
+        payload["sections"]["deal_transaction"].get("sources") or [], stores)
 
 
-def render_security_table(payload, stores):
+def render_security_facts(payload, stores):
+    """Who holds the loan and at what basis, as a facts list of what the sources
+    state. A column no document fills is left out, not named as missing."""
     sec = payload["sections"]["deal_security"]
     cols = sec.get("columns") or []
-    rows = sec.get("rows") or []
-    if not cols or not rows:
-        return "".join(absent_note(r) for r in absent_for(payload, "deal_security")) \
-            or absent_note({"what": "The security summary",
-                            "reason": "the deal record does not say who holds the loan."})
-    # The principal-outstanding column is the one a reader looks for first, so it
-    # carries the spot highlight the example gives it.
-    spot = next((i for i, c in enumerate(cols) if str(c).startswith("Principal")), None)
-    head = "".join(
-        f'<th class="{"n spot" if i == spot else ("n" if i else "")}">{esc(c)}</th>'
-        if i else f'<th>{esc(c)}</th>' for i, c in enumerate(cols))
-    body = []
-    for row in rows:
-        cells = []
-        total = row.get("kind") == "total"
-        for i, cell in enumerate(row.get("cells") or []):
-            cls = "n spot" if i == spot else ("n" if i else "")
-            if cell.get("value") is not None:
-                text = by_unit(cell.get("value"), cell.get("unit"))
-                if cell.get("source_ref"):
-                    text = srclink(cell["source_ref"], text, stores)
-            else:
-                words = cell.get("absent_words")
-                text = ("&mdash;" if words in (None, "—")
-                        else f'<span class="small muted">{esc(words)}</span>')
-                if cell.get("source_ref") and words not in (None, "—"):
-                    text = srclink(cell["source_ref"],
-                                   f'<span class="small muted">{esc(words)}</span>',
-                                   stores)
-            if total and cell.get("value") is not None:
-                text = f'<b>{text}</b>'
-            if total and i == 0:
-                text = f'<b>{text}</b>'
-            opens = '<td class="' + cls + '">' if cls else '<td>'
-            cells.append(opens + text + '</td>')
-        body.append("      <tr>" + "".join(cells) + "</tr>")
-    return ('  <table>\n'
-            f'    <thead><tr>{head}</tr></thead>\n'
-            '    <tbody>\n' + "\n".join(body) + '\n    </tbody>\n  </table>')
+    total = next((r for r in sec.get("rows") or [] if r.get("kind") == "total"), None)
+    cells = (total or {}).get("cells") or []
+    figs = {f.get("label"): f for f in sec.get("figures") or []}
+    rows = []
+
+    def stated(i):
+        return cells[i] if i < len(cells) and cells[i].get("value") is not None else None
+
+    held = stated(1)
+    if held:
+        f = figs.get(cols[1]) if len(cols) > 1 else None
+        shown = esc(by_unit(held["value"], held.get("unit"), sign=True))
+        text = trc(f, shown) if f else shown
+        rows.append(("Held at close", f"{text} at par"))
+    cost = stated(2)
+    if cost and abs(cost["value"] - 1.0) > 1e-9:
+        f = figs.get(cols[2])
+        shown = esc(by_unit(cost["value"], "%", sign=False))
+        rows.append(("Cost", (trc(f, shown) if f else shown) + " of par"))
+    elif held:
+        rows.append(("Cost", "Par; no discount to par disclosed"))
+    for i in range(3, len(cols)):
+        c = stated(i)
+        if c:
+            f = figs.get(cols[i])
+            shown = esc(by_unit(c["value"], c.get("unit"), sign=True))
+            rows.append((cols[i], trc(f, shown) if f else shown))
+    if sec.get("holder"):
+        text = esc(sec["holder"])
+        ref = sec.get("holder_ref")
+        name = esc(str((ref or {}).get("name") or ""))
+        if ref and name and f"under the {name}" in text:
+            # The agreement's name answers with the document, as in the sources line.
+            text = text.replace(f"under the {name}", f"under the {srclink(ref, name, stores)}", 1)
+        rows.append(("Holder", text))
+    if not rows:
+        return ""
+    return ('  <dl class="facts">\n' + "\n".join(
+        f"    <dt>{esc(k)}</dt><dd>{v}</dd>" for k, v in rows) + "\n  </dl>")
+
+
+def render_security_sources(payload, stores):
+    return render_sources_line(
+        payload["sections"]["deal_security"].get("sources") or [], stores)
+
+
+def _cut_box(text):
+    """A traced-table cell's own box line (data-calc) holding a cut value in full."""
+    if not text or not headline_points(text)[1]:
+        return ""
+    return f' data-calc="{esc(full_text_box(text).strip())}"'
+
+
+CAP_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def _cap_day(iso):
+    """'2030-01-15' -> '15 Jan 2030'; the text as given when it is not a date."""
+    m = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", str(iso or "")[:10])
+    if not m:
+        return str(iso or "")
+    return f"{int(m.group(3))} {CAP_MONTHS[int(m.group(2)) - 1]} {m.group(1)}"
+
+
+def _cap_millions(value):
+    return f"${value / 1_000_000:,.1f}M"
+
+
+def _cap_text_hops(names):
+    return [{"t": str(n), "h": None} for n in names if n]
+
+
+def _cap_certificate_ref(payload):
+    """The compliance certificate's source reference, or {}."""
+    return (((payload["sections"].get("covenant_detail") or {}).get("preamble") or {})
+            .get("certificate") or {}).get("source_ref") or {}
+
+
+def _cap_certificate(payload):
+    """'Covenant Calculation, 2026 Q2': the certificate file and the folder it sits in,
+    with underscores read as spaces so a file stem reads as a name."""
+    ref = _cap_certificate_ref(payload)
+    path = str(ref.get("path_in_store") or ref.get("name") or "").replace("\\", "/")
+    if not path:
+        return None
+    parts = [x for x in path.split("/") if x]
+    stem = os.path.splitext(parts[-1])[0].replace("_", " ").strip()
+    folder = parts[-2].replace("_", " ").strip() if len(parts) > 1 else ""
+    # The folder names the period; leave it out when the file name already says it.
+    return f"{stem}, {folder}" if folder and folder.casefold() not in stem.casefold() else stem
+
+
+def _cap_short_rate(text):
+    """The rate's first clause, for a deal record with no short rate line: the text up
+    to its first semicolon or full stop, never the record's setup notes."""
+    words = " ".join(str(text or "").split())
+    if not words:
+        return None
+    first = re.split(r";\s|\.\s", words, maxsplit=1)[0].rstrip(".;")
+    return first if len(first) <= 110 else first[:107].rsplit(" ", 1)[0] + "…"
+
+
+def _cap_ebitda_word(sec, test):
+    """The name of the EBITDA the multiples divide by. "TTM Covenant EBITDA" only when
+    the leverage covenant is on Covenant EBITDA and its certified ratio reproduces our
+    sum (funded debt, or else the card's debt rows, over our EBITDA, within 0.5%);
+    otherwise the model row's own name."""
+    ebitda = sec.get("ltm_ebitda") or {}
+    own = f"TTM {ebitda.get('label') or 'EBITDA'}"
+    if not test or "Covenant EBITDA" not in str(test.get("sub_label")):
+        return own
+    certified = (test.get("certified") or {}).get("value")
+    # Funded debt from the balance sheet; without it, the debt rows the card shows.
+    total = ((sec.get("funded_debt") or {}).get("total_ex_leases"))
+    if not total:
+        debt = [r for r in sec.get("rows") or [] if r.get("kind") == "debt"
+                and r.get("id") != "total_funded_debt" and r.get("value") is not None]
+        total = sum(r["value"] for r in debt) if debt else None
+    if (certified and total and ebitda.get("value")
+            and str(test.get("sub_label")).lstrip().startswith("Funded Debt")
+            and abs(total / ebitda["value"] - float(certified)) <= 0.005 * float(certified)):
+        return "TTM Covenant EBITDA"
+    return own
+
+
+def _cap_leverage_test(payload):
+    """The leverage covenant's grid row (debt over EBITDA), or None."""
+    for row in (payload["sections"].get("covenant_detail") or {}).get("grid") or []:
+        words = str(row.get("sub_label") or "")
+        if "EBITDA" in words and "Debt" in words:
+            return row
+    return None
+
+
+def render_cap_basis(payload):
+    """The capital structure's basis line, at the top of the card's text column."""
+    if not (payload["sections"]["deal_capstructure"].get("rows")):
+        return ""
+    period = _pretty_period(payload["identity"].get("period"))
+    return (f'      <p class="cs-sub">{esc(period)} · deduced from the balance sheet and '
+            'the executed documents</p>')
+
+
+def render_cap_sponsor(payload):
+    """One line on the sponsor's equity at closing, where the deal record holds it."""
+    sp = payload["sections"]["deal_capstructure"].get("sponsor")
+    if not sp:
+        return ""
+    uses = [u for u in sp.get("uses") or [] if isinstance(u, dict) and u.get("amount_usd")]
+    calc = "Sponsor equity at closing" + (": " + " plus ".join(
+        f"${float(u['amount_usd']):,.0f} of {u.get('label') or u.get('use')}" for u in uses)
+        if uses else ".") + ("." if uses else "")
+    said = trc_raw(_cap_millions(float(sp["amount_usd"])), calc,
+                   _cap_text_hops(sp.get("sources") or []))
+    tail = ""
+    if uses:
+        bits = [f"{_cap_millions(float(u['amount_usd']))} {esc(u.get('use') or '')}" for u in uses]
+        tail = ": " + (bits[0] if len(bits) == 1 else ", ".join(bits[:-1]) + " and " + bits[-1])
+    return f'      <p>The sponsor put in {said} of equity at closing{tail}.</p>'
 
 
 def render_capstructure(payload, stores, keyed, empties):
+    """The claims card: every claim on the company at the month end, with leverage.
+
+    Each row is measured on the same date, so the columns hold for every row:
+    the layer, how it ranks, its balance and its multiple of the twelve months'
+    EBITDA. The card's title names the EBITDA the multiples divide by; the
+    sources line sits under the card, right-aligned.
+    """
     sec = payload["sections"]["deal_capstructure"]
     rows = sec.get("rows") or []
     if not rows:
@@ -1606,49 +2966,134 @@ def render_capstructure(payload, stores, keyed, empties):
                             "reason": "the period-end balance sheet carries no debt "
                                       "balance to deduce it from."})
     period = _pretty_period(payload["identity"].get("period"))
-    fd = sec.get("funded_debt") or {}
+    ebitda = sec.get("ltm_ebitda") or {}
+    certificate = _cap_certificate(payload)
+    cert_ref = _cap_certificate_ref(payload)
+    test = _cap_leverage_test(payload)
+    word = _cap_ebitda_word(sec, test)
+    net_test = bool(test) and str(test.get("sub_label") or "").lstrip().startswith("Net")
+
+    def hops_of(refs):
+        refs = [refs] if isinstance(refs, dict) else (refs or [])
+        return hop_list(refs_to_hops([r for r in refs if isinstance(r, dict)], stores))
+
+    title_fig = ""
+    if ebitda.get("value") is not None:
+        title_fig = " · " + word + " " + trc_raw(
+            _cap_millions(ebitda["value"]),
+            f"Monthly {ebitda.get('label') or 'EBITDA'} added over the twelve months to the "
+            "month end, off the model's own row.",
+            hops_of(ebitda.get("refs")), ebitda.get("steps"))
+    certified = ""
+    if test:
+        value = (test.get("certified") or {}).get("value")
+        limit = re.sub(r"^[^\d]*", "", str(test.get("test") or ""))
+        if net_test:
+            # The covenant tests net debt; these multiples are gross, so the certified
+            # figure is named as the net test's, never set beside a gross multiple as if
+            # it were the same measure.
+            certified = (" This is gross debt. The covenant tests net debt"
+                         + (f", certified at {float(value):.4f}x" if value is not None else "")
+                         + (f" against a maximum of {limit}" if limit else "") + ".")
+        else:
+            certified = ((f" Certified at {float(value):.4f}x" if value is not None else "")
+                         + (f"; maximum {limit}" if limit else "")
+                         + ("." if value is not None or limit else ""))
+
     body = []
     for row in rows:
-        rid = str(row.get("id"))
-        hops = hop_list(refs_to_hops([row["source_ref"]] if isinstance(
-            row.get("source_ref"), dict) else (row.get("source_ref") or []), stores))
-        calc = row.get("ranking") or ""
-        if rid == "total_funded_debt" and fd.get("basis"):
-            calc = fd["basis"]
-        value = by_unit(row.get("value"), row.get("unit") or "usd")
-        traced = (trc_raw(value, calc, hops) if row.get("value") is not None
-                  else '<span class="small muted">&mdash;</span>')
-        strong = rid in ("our_instrument", "total_funded_debt", "total_capitalization")
-        if strong and row.get("value") is not None:
-            traced = f'<b>{traced}</b>'
-        note = keyed_cell(keyed, "CAPSTRUCTURE_NOTES", rid, empties)
-        label = esc(row.get("label"))
-        if strong:
-            label = "<b>" + label + "</b>"
-        opens = '      <tr class="sub">' if row.get("sub") else '      <tr>'
+        if row.get("kind") == "equity":
+            name, desc = "Equity at book", row.get("detail")
+        elif row.get("id") == "our_instrument":
+            name = row.get("short_label") or row.get("label")
+            rate = row.get("rate_line") or _cap_short_rate(row.get("detail"))
+            desc = " · ".join(x for x in (rate, ("matures " + _cap_day(row["maturity"]))
+                                          if row.get("maturity") and row.get("rate_line") else None) if x)
+        else:
+            name, desc = row.get("label"), row.get("detail")
+        value = ('<span class="small muted">&mdash;</span>' if row.get("value") is None
+                 else trc_raw(by_unit(row["value"], row.get("unit") or "usd"),
+                              row.get("calc") or "", hops_of(row.get("source_ref"))))
+        if row.get("multiple") is None:
+            multiple = '<td class="r" style="color:var(--muted-foreground)">&mdash;</td>'
+        else:
+            calc = (f"{name} over the twelve months' EBITDA: ${row['value']:,.0f} ÷ "
+                    f"${ebitda['value']:,.0f}." + certified)
+            multiple = ('<td class="r fig">' + trc_raw(
+                f"{row['multiple']:.2f}x", calc,
+                hops_of(row.get("multiple_ref")) + (hops_of(cert_ref) if cert_ref else []),
+                row.get("multiple_steps")) + '</td>')
+        if row.get("strong"):
+            name = f"<b>{esc(name)}</b>"
+        else:
+            name = esc(name)
         body.append(
-            opens
-            + f'<td>{label}</td>'
-            f'<td class="small muted">{esc(row.get("ranking"))}</td>'
-            f'<td class="n spot">{traced}</td>'
-            f'<td class="small">{note}</td></tr>')
-    parts = ""
-    if fd.get("components"):
-        n = len(fd["components"])
-        skipped = fd.get("empty_rows_excluded") or []
-        left = ("" if not skipped else
-                " Left out as holding no balance of their own: "
-                + ", ".join(str(x) for x in skipped) + ".")
-        parts = (f'\n      <tr class="sub"><td colspan="4" class="small muted" '
-                 f'data-method="Funded debt adds up '
-                 f'{esc(", ".join(str(c) for c in fd["components"]))}.{esc(left)}">'
-                 f'Funded debt is made up of {n} debt '
-                 f'{"account" if n == 1 else "accounts"} on the balance sheet '
-                 f'&mdash; click for the list.</td></tr>')
-    return ('  <table class="traced">\n'
-            f'    <thead><tr><th>Instrument</th><th>Ranking / security</th>'
-            f'<th class="n spot">{esc(period)}</th><th>Pricing / notes</th></tr></thead>\n'
-            '    <tbody>\n' + "\n".join(body) + parts + '\n    </tbody>\n  </table>')
+            '          <tr>'
+            f'<td><div class="cs-name">{name}</div>'
+            + (f'<div class="cs-desc">{esc(desc)}</div>' if desc else '') + '</td>'
+            f'<td>{esc(row.get("ranking")) or "&mdash;"}</td>'
+            f'<td class="r fig">{value}</td>' + multiple + '</tr>')
+    names = {"balance_sheet": f"{period} balance sheet", "schedule": "Debt-service schedule",
+             "deal_record": "Deal record"}
+    found = [(names[x["kind"]], x.get("ref")) for x in sec.get("sources") or []
+             if x.get("kind") in names]
+    if not found:  # a payload built before the card listed its sources
+        found = [(f"{period} balance sheet", None), ("Deal record", None)]
+    if certificate:
+        found.insert(len(found) - 1 if found[-1][0] == "Deal record" else len(found),
+                     (certificate, cert_ref or None))
+    sources = "; ".join(srclink(ref, esc(name), stores) if ref else esc(name)
+                        for name, ref in found)
+    return ('    <div class="cs-card">\n'
+            '      <div class="cs-card-h"><p class="cs-title">Claims on the company</p>'
+            f'<p class="cs-desc">{esc(period)}{title_fig}</p></div>\n'
+            '      <div class="cs-scroll"><table class="cs-t">\n'
+            '        <colgroup><col style="width:42%"><col style="width:17%">'
+            '<col style="width:24%"><col style="width:17%"></colgroup>\n'
+            f'        <thead><tr><th>Layer</th><th>Ranking</th><th class="r">{esc(period)}</th>'
+            '<th class="r">× EBITDA</th></tr></thead>\n'
+            '        <tbody>\n' + "\n".join(body) + '\n        </tbody></table></div>\n'
+            '    </div>\n'
+            f'    <div class="cs-foot">Sources: {sources}</div>')
+
+
+def render_cap_security(payload):
+    """The security behind our loan: its parts as a facts list where the deal record
+    holds them, else the record's own sentence."""
+    sec = payload["sections"]["deal_capstructure"]
+    pkg = sec.get("security_package")
+    if not pkg:
+        text = sec.get("security")
+        return ('  <div class="cs-sec">\n    <h3>Security package</h3>\n'
+                f'    <p class="small">{esc(text)}</p>\n  </div>') if text else ""
+    facts = []
+    lien = " · ".join(x for x in (pkg.get("lien"), ("guaranteed by " + str(pkg["guarantor"]))
+                                  if pkg.get("guarantor") else None) if x)
+    if lien:
+        facts.append(f"      <dt>Lien</dt><dd>{esc(lien)}</dd>")
+    collateral = [c for c in pkg.get("collateral") or [] if c]
+    if collateral:
+        facts.append('      <dt>Collateral</dt><dd><ul class="cs-coll">'
+                     + "".join(f"<li>{esc(c)}</li>" for c in collateral) + "</ul></dd>")
+    if pkg.get("account_control"):
+        facts.append(f"      <dt>Account control</dt><dd>{esc(pkg['account_control'])}</dd>")
+    docs = [d for d in pkg.get("documents") or [] if isinstance(d, dict) and d.get("name")]
+    if docs:
+        dates = {d.get("effective") for d in docs}
+        if len(dates) == 1 and None not in dates:
+            both = "both" if len(docs) == 2 else "all"
+            line = "; ".join(d["name"] for d in docs) + (
+                f"; effective {_cap_day(docs[0]['effective'])}" if len(docs) == 1
+                else f"; {both} effective {_cap_day(docs[0]['effective'])}")
+        else:
+            line = "; ".join(d["name"] + (f" (effective {_cap_day(d['effective'])})"
+                                          if d.get("effective") else "") for d in docs)
+        facts.append(f"      <dt>Documents</dt><dd>{esc(line)}</dd>")
+    sources = "; ".join([d["name"] for d in docs] + ["Deal record"])
+    return ('  <div class="cs-sec">\n    <h3>Security package</h3>\n'
+            '    <dl class="cs-facts">\n' + "\n".join(facts) + '\n    </dl>\n'
+            f'    <div class="cs-foot" style="margin-top:10px">Sources: {esc(sources)}</div>\n'
+            '  </div>')
 
 
 def basis_note(key, content):
@@ -1656,7 +3101,8 @@ def basis_note(key, content):
     if not content:
         return ""
     label = {"collateral": "Collateral metrics", "covenant": "Covenant detail & stress",
-             "history": "Covenant history", "stress": "Forward stress"}[key]
+             "history": "Covenant history", "stress": "Forward stress",
+             "trend": "Trend chart"}[key]
     return (f'<div class="basis-wrap"><button type="button" class="basis-toggle" '
             f'aria-label="Basis note: {esc(label)}" aria-expanded="false" aria-controls="basis-{key}">'
             f'ⓘ</button><div class="basis-note" id="basis-{key}" hidden>'
@@ -1699,15 +3145,21 @@ def render_preamble(payload, stores):
     return f'{lead}{rule}{cert_words}'
 
 
-def _headroom_words(h, unit):
-    if not isinstance(h, dict):
+def _headroom_bar(h, tone):
+    """Each side's headroom as design system element 17 on its reference scale:
+    -40% to +40% of the limit, hatched past either end. The scale's ends are drawn by
+    the stylesheet: they are the scale, not figures the run produced. The value the bar draws is the
+    headroom the engine worked out; the bar does no arithmetic of its own beyond the
+    width it is drawn at."""
+    if not isinstance(h, dict) or h.get("pct") is None:
         return ""
-    bits = []
-    if h.get("abs") is not None:
-        bits.append(by_unit(h["abs"], unit))
-    if h.get("pct") is not None:
-        bits.append(f'({pct(h["pct"])})')
-    return "" if not bits else "headroom " + " ".join(bits)
+    p = h["pct"] * 100
+    w = min(abs(p), 40) / 40 * 50
+    over = " over" if abs(p) > 40 else ""
+    fill = (f'<i class="fill right{over}" style="left:50%;width:{w:.2f}%"></i>' if p >= 0 else
+            f'<i class="fill left{over}" style="right:50%;width:{w:.2f}%"></i>')
+    return (f'<div class="headroom cov-hr" data-tone="{tone}"><div class="track">{fill}</div>'
+            f'<div class="scale"><b>{pct(h["pct"])}</b></div></div>')
 
 
 def render_covenant_grid(payload, stores, keyed, empties):
@@ -1745,12 +3197,10 @@ def render_covenant_grid(payload, stores, keyed, empties):
                           trc_raw(by_unit(cert["value"], unit), "Borrower-certified value.",
                                   hop_list(refs_to_hops([dict(cert_ref, kind="certified-transcription")], stores))))
             cert_cell = (cert_trace
-                         + (f' <span class="tag {STATUS_CLASS.get(st, "neu")}">'
+                         + (f' <span class="pill" data-tone="{STATUS_TONE.get(st, "neutral")}">'
                             f'{STATUS_WORD.get(st, esc(cert.get("status")))}</span>'
                             if st else "")
-                         + (f'<br><span class="small muted">'
-                            f'{_headroom_words(cert.get("headroom"), unit)}</span>'
-                            if _headroom_words(cert.get("headroom"), unit) else ""))
+                         + _headroom_bar(cert.get("headroom"), STATUS_TONE.get(st, "neutral")))
         f = figs.get(model.get("figure_id"))
         if model.get("value") is None:
             model_cell = '<span class="small muted">not measured this month</span>'
@@ -1760,33 +3210,38 @@ def render_covenant_grid(payload, stores, keyed, empties):
             model_cell = by_unit(model["value"], unit)
         if model.get("value") is not None:
             st = str(model.get("status") or "").lower()
-            model_cell += (f' <span class="tag {STATUS_CLASS.get(st, "neu")}">'
+            model_cell += (f' <span class="pill" data-tone="{STATUS_TONE.get(st, "neutral")}">'
                            f'{STATUS_WORD.get(st, esc(model.get("status")))}</span>'
                            if st else "")
-            hw = _headroom_words(model.get("headroom"), unit)
-            if hw:
-                model_cell += f'<br><span class="small muted">{hw}</span>'
-        word = g.get("result_word") or "&mdash;"
+            model_cell += _headroom_bar(model.get("headroom"), STATUS_TONE.get(st, "neutral"))
+        # A covenant with no result this period (a suspended test) is "not tested" in
+        # the rule book's words; it used to print an escaped dash in the "to confirm" tone.
+        word = g.get("result_word")
         delta_text = (keyed.get("COVENANT_DELTAS") or {}).get(str(g.get("id")))
         if g.get("reconciliation_reason"):
             delta_text = esc(g["reconciliation_reason"]) + (" " + delta_text if delta_text else "")
         if not delta_text:
             empties.append(f"COVENANT_DELTAS[{g.get('id')}]")
             delta = '<span class="muted" data-box="COVENANT_DELTAS">&mdash;</span>'
-        elif word in ("NOT PASSED", "PASS (at-risk)"):
-            # A note on a covenant already in trouble is a material read, not a
-            # table aside -- it gets its own visible box, not a legal label.
-            delta = f'<div class="notice covnote"><b>Analyst note:</b> {delta_text}</div>'
         else:
-            delta = delta_text
+            # One clause in the column; the full explanation, when the writer gave one,
+            # opens from (i). No tinted box: amber is the at-risk tone, not a note's.
+            detail = (keyed.get("COVENANT_DELTA_DETAILS") or {}).get(str(g.get("id")))
+            delta = delta_text + (
+                f' <div class="basis-wrap"><button type="button" class="basis-toggle" '
+                f'aria-label="Full note: {esc(g.get("name"))}" aria-expanded="false" '
+                f'aria-controls="cov-note-{esc(g.get("id"))}">&#9432;</button>'
+                f'<div class="basis-note" id="cov-note-{esc(g.get("id"))}" hidden>{detail}</div></div>'
+                if detail else "")
+        tone, shown = ((RESULT_TONE.get(word, "info"), RESULT_WORD.get(word, esc(word)))
+                       if word else ("neutral", "Not tested"))
         rows.append(
-            f'      <tr><td>{name}</td>'
+            f'      <tr data-row="covenant"><td>{name}</td>'
             f'<td class="n">{test}</td>'
             f'<td>{cert_cell}</td>'
             f'<td>{model_cell}</td>'
-            f'<td class="small">{delta}</td>'
-            f'<td><span class="tag {RESULT_CLASS.get(word, "atrisk")}">{esc(word)}'
-            f'</span></td></tr>')
+            f'<td class="small cov-note">{delta}</td>'
+            f'<td><span class="pill" data-tone="{tone}">{shown}</span></td></tr>')
     return ('  <table>\n'
             '    <thead><tr><th>Covenant</th><th class="n">Test</th>'
             '<th>Certified (borrower)</th><th>Model</th>'
@@ -1822,10 +3277,10 @@ def render_analytical(payload):
                     f'<td class="n">{trc(req, sign=True) if req else "&mdash;"}</td></tr>')
     if not rows:
         return ""
-    return ('\n  <div class="flow readnote"><b>Not a covenant '
+    return ('\n  <div class="callout readnote" data-tone="neutral"><span class="body"><b>Not a covenant '
             'of the loan.</b> The reading below is our own, shown because it is the '
             'closest basis we can find to the figure the borrower certified. The '
-            'agreement sets no such test, so passing it would not be compliance.</div>\n'
+            'agreement sets no such test, so passing it would not be compliance.</span></div>\n'
             '  <div class="tblwrap">\n  <table class="traced">\n'
             '    <thead><tr><th>Analytical reading</th><th class="n">Our figure</th>'
             '<th class="n">Covenant level it is set against</th></tr></thead>\n'
@@ -1842,9 +3297,8 @@ def _current(figs, cov_id, field):
 def render_stress_facts(payload, stores):
     """The traced arithmetic a forward read has to agree with.
 
-    Three facts and no scenario: where the agreement's own schedule goes next, how
-    much room the tightest test has today, and what size of move puts each test on
-    its threshold. The scenario prose is the analyst's, in the box below.
+    Two facts and no scenario: where the agreement's own schedule goes next, and what
+    size of move puts each test on its threshold. The scenario prose is the analyst's, in the box below.
     """
     si = payload["sections"]["covenant_detail"].get("stress_inputs") or {}
     figs = figures_by_id(payload)
@@ -1858,16 +3312,8 @@ def render_stress_facts(payload, stores):
                        by_unit(s.get("required"), s.get("unit")), stores)
         rows.append(f'      <tr><td>{esc(name)} &mdash; the level required at '
                     f'{esc(when)}</td><td class="n">{text}</td></tr>')
-    hn = si.get("headroom_now") or {}
-    if hn.get("value") is not None:
-        f = figs.get(hn.get("figure_id"))
-        text = (trc(f, pct(hn["value"])) if f is not None else pct(hn["value"]))
-        which = ""
-        if f is not None and f.get("label"):
-            which = str(f["label"]).split(" — ")[0]
-        rows.append(f'      <tr><td>Room on the tightest test today'
-                    f'{f" &mdash; {esc(which)}" if which else ""}</td>'
-                    f'<td class="n">{text}</td></tr>')
+    # The room the tightest test has today is the grid's headroom, so it lives there
+    # once (every fact in one place) and is not repeated here.
     for b in (si.get("breakevens") or []):
         hops = hop_list(refs_to_hops(b.get("source_ref") or [], stores))
         rows.append(f'      <tr><td>{esc(b.get("label"))}</td>'
@@ -1887,9 +3333,9 @@ def render_stress_facts(payload, stores):
 # The matrix runs one column per test date, so a full word in every cell makes it
 # unreadable at twenty-four columns. One letter each, coloured, with the legend
 # above it and the figures one click inside every cell.
-HISTORY_MARK = {"pass": ("P", "g"), "at_risk": ("A", "a"), "at-risk": ("A", "a"),
-                "breach": ("B", "rd"), "not_evaluable": ("n/e", "muted"),
-                "n/e": ("n/e", "muted"), "unresolved": ("Unresolved", "a")}
+HISTORY_MARK = {"pass": ("P", "success"), "at_risk": ("A", "warning"), "at-risk": ("A", "warning"),
+                "breach": ("B", "danger"), "not_evaluable": ("n/e", "neutral"),
+                "n/e": ("n/e", "neutral"), "unresolved": ("Unresolved", "info")}
 # Reasons a test could not be evaluated, in the reader's words rather than the
 # engine's own tag.
 NOT_EVALUABLE_WORDS = {
@@ -1956,7 +3402,7 @@ def render_covenant_history(payload):
                 cells.append('<td class="n muted">&mdash;</td>')
                 continue
             st = str(t.get("status") or "").lower()
-            mark, colour = HISTORY_MARK.get(st, (esc(st), "muted"))
+            mark, tone = HISTORY_MARK.get(st, (esc(st), "neutral"))
             steps = []
             if t.get("required") is not None:
                 steps.append({"l": "Required",
@@ -1974,17 +3420,17 @@ def render_covenant_history(payload):
                     + (f' — {why}' if why else '')
                     + ('. The borrower certified this date as well.'
                        if t.get("cert_status") else ''))
-            cell = trc_raw(f'<span class="{colour}">{mark}</span>', calc,
+            cell = trc_raw(f'<span class="pill" data-tone="{tone}">{mark}</span>', calc,
                            _model_hops(payload, None), steps)
             cells.append(f'<td class="n">{cell}</td>')
         body.append(f'      <tr><td>{esc(h["name"])} '
                     f'<span class="small muted">({esc(lead)})</span></td>'
                     + "".join(cells) + '</tr>')
-    legend = ('  <p class="small muted" style="margin:0 0 8px"><b class="g">P</b> '
-              'passed &middot; <b class="a">A</b> passed within 15% of the level '
-              '&middot; <b class="rd">B</b> below what the agreement requires '
-              '&middot; <b class="muted">n/e</b> could not be evaluated '
-              '&middot; <b class="a">Unresolved</b> requires reconciliation. '
+    legend = ('  <p class="small muted" style="margin:0 0 8px"><span class="pill" data-tone="success">P</span> '
+              'passed &middot; <span class="pill" data-tone="warning">A</span> passed within 15% of the level '
+              '&middot; <span class="pill" data-tone="danger">B</span> below what the agreement requires '
+              '&middot; <span class="pill" data-tone="neutral">n/e</span> could not be evaluated '
+              '&middot; <span class="pill" data-tone="info">Unresolved</span> requires reconciliation. '
               '<b>Open any cell</b> for that test\'s required level and our '
               'figure.</p>\n')
     return ('\n<details class="card snapbox" id="box-cov-history">\n'
@@ -2031,13 +3477,11 @@ def render_farout(payload, stores):
 
     One row each, no stress rows and no strip chip: they are stated so a reader
     knows they exist, and left out of everything that implies they bind this month.
-    A borrower with none of them gets the fallback sentence, which is the common case.
+    A borrower with none of them gets no block, which is the common case.
     """
     rows = payload["sections"]["covenant_detail"].get("far_out") or []
     if not rows:
-        return ('  <p class="small muted" style="margin-bottom:0">None this run '
-                '&mdash; every financial covenant in this facility is tested within '
-                'the next twelve months, so all of them sit in the grid above.</p>')
+        return ""   # nothing to state, so no block (show what the sources contain)
     trs = []
     for r in rows:
         threshold = esc(r.get("threshold")) if r.get("threshold") else "&mdash;"
@@ -2046,7 +3490,8 @@ def render_farout(payload, stores):
         trs.append(f'      <tr><td>{esc(r.get("name") or r.get("id"))}</td>'
                    f'<td class="n">{esc(_pretty_date(r.get("first_test_date"))) if r.get("first_test_date") else "not scheduled yet"}</td>'
                    f'<td class="n">{threshold}</td></tr>')
-    return ('  <div class="tblwrap">\n  <table>\n'
+    return ('  <h3 style="margin-top:14px">Not tested within the next 12 months</h3>\n'
+            '  <div class="tblwrap">\n  <table>\n'
             '    <thead><tr><th>Covenant</th><th class="n">First test</th>'
             '<th class="n">Threshold</th></tr></thead>\n'
             '    <tbody>\n' + "\n".join(trs) + '\n    </tbody>\n  </table>\n  </div>')
@@ -2054,28 +3499,28 @@ def render_farout(payload, stores):
 
 # ========================================================= financials producers
 def _basis_line(payload, section, kind):
-    """What the table above shows, on what basis, in what unit, from where."""
+    """The grey line under a review's heading: the months shown, any summary
+    columns, and the unit the table prints in."""
     t = payload["sections"][section].get("table")
-    stores = payload.get("stores") or {}
-    ref = _model_ref(payload)
     if not t:
         return ""
     months = t.get("months") or []
     ytd = t.get("ytd_months") or []
-    bits = [f'Displayed: statement history ({_span_words(months)})']
+    # The period, the summary columns and the unit, on the grey line under the
+    # heading (design system: a table card's period sits on a grey line). How a
+    # summary column is made lives in that column's own box, and the source in the
+    # sources line that closes the review.
     if kind == "balance":
-        bits[0] += ", period-end balances"
-        bits.append("No year-to-date column &mdash; balances do not sum")
+        bits = [f'{_span_words(months)}, period-end balances']
+    elif t.get('totals'):
+        bits = [f'{_span_words(months)}, monthly, with '
+                + _and_list([esc(col['label']) for col in t['totals']])]
+    elif ytd:
+        bits = [f'{_span_words(months)}, monthly, with the year to date ({_span_words(ytd)})']
     else:
-        if t.get('totals'):
-            bits.append('Summary columns: ' + ', '.join(esc(col['label']) for col in t['totals']))
-        elif ytd:
-            bits[0] += f' plus the year to date ({_span_words(ytd)})'
-        bits.append('Flow summaries add supported months; positions use their exact endpoints and margins use supporting totals')
+        bits = [f'{_span_words(months)}, monthly']
     if t.get('window_note'):
         bits.append(esc(t['window_note']))
-    if kind == "cashflow":
-        bits.append('Read from the model; the trace records upstream reporting or derivation where supplied')
     scale = _display_scale(t)
     if scale == 1000:
         # A worked example makes the unit stick: the reader sees 6,018 and the
@@ -2089,11 +3534,20 @@ def _basis_line(payload, section, kind):
     elif scale != 1:
         bits.append(f"Figures in US dollars divided by {scale:g}")
     else:
-        bits.append("Money figures in US dollars; percentages, multiples and days keep their own units")
-    cited = srclink(ref, esc(ref["name"]), stores,
+        bits.append("All figures in US dollars")
+    return " &middot; ".join(bits)
+
+
+def _statement_sources(payload, section):
+    """The sources line that closes a statement review: names only, right-aligned."""
+    t = payload["sections"][section].get("table")
+    if not t:
+        return ""
+    ref = _model_ref(payload)
+    months = t.get("months") or []
+    cited = srclink(ref, esc(ref["name"]), payload.get("stores") or {},
                     detail=f'{t.get("sheet")}, {_span_words(months)}')
-    return (". ".join(bits) + f'. Source: {cited}. <b>Open any figure</b> for its '
-            'calculation and source.')
+    return f'  <p class="tx-foot">Sources: {cited}</p>\n'
 
 
 def _display_scale(t):
@@ -2112,6 +3566,224 @@ def _unit_word(scale):
                                                               f"(US$ / {scale:g})")
 
 
+# Why a statement cell is blank, in the reader's words. The payload keeps the
+# run's own technical reason per cell (row["unavailable"]); the page translates
+# it here, so a blank cell's popup and the one note under the table say the
+# cause without set-up vocabulary. First match wins; a reason no pattern knows
+# still gets a plain clause, never the raw text.
+STATEMENT_GAP_WORDS = [
+    (r"^Required input (?P<line>.+?) unavailable: (?P<months>.+)$", "input", None),
+    (r"^Required (?:input|statement operand) unavailable at (?P<months>[A-Z][a-z]{2} \d{4}): (?P<line>.+)$",
+     "input", None),
+    (r"^Statement cash-after-debt-service definition reference is not configured",
+     "cash_unset", "because the covenant terms on file do not define cash after debt service"),
+    (r"^Statement ", "cash_unmatched", "their definition could not be matched to the workbook"),
+    (r"^Shared EBITDA definition reference does not resolve",
+     "ebitda_unmatched", "because the model's EBITDA does not match the covenant's EBITDA definition"),
+    (r"^Multiple covenant identities", "covenant_many", "because more than one covenant test could supply it"),
+    (r"^Selected covenant .* has no unique evaluable result", "covenant_missing",
+     "because the covenant test has no result for that date"),
+    (r"negative multiple", "negative", "because the multiple is negative, so it carries no meaning"),
+    (r"^Declared ratio tests do not uniquely bind", "covenant_unbound",
+     "because the covenant tests do not say which debt and EBITDA it uses"),
+    (r"crosses a declared basis break", "basis_break",
+     "because the comparison would cross a change in reporting basis"),
+    (r"TTM EBITDA is nonpositive", "ttm_nonpositive", "because trailing 12-month EBITDA is zero or negative"),
+    (r"^Zero denominator: (?P<line>.+)$", "zero", None),
+    (r"^Zero prior-year revenue", "zero_prior", "because revenue a year earlier is zero"),
+    (r"^Zero revenue denominator", "zero_revenue", "because revenue is zero"),
+    (r"^Configured debt position unavailable", "debt_missing", "because the workbook has no debt figure for that month"),
+    (r"^Configured input row is absent or ambiguous", "row_unmatched",
+     "because a line it needs is missing from the workbook or appears more than once"),
+    (r"has no unique archived value", "archive_missing", "because the analysis saved no figure for it"),
+    (r"^Model has no ", "no_month", "because the workbook has no column for that month"),
+    (r"ratio expression", "ratio_total", "because the total could not be rebuilt from the ratio's parts"),
+    (r"^No reported value", "blank", "blank in the workbook"),
+]
+
+
+def _month_key(label):
+    parts = str(label).split()
+    if len(parts) == 2 and parts[0][:3] in [m[:3] for m in MONTHS] and parts[1].isdigit():
+        return int(parts[1]) * 12 + [m[:3] for m in MONTHS].index(parts[0][:3])
+    return None
+
+
+def _month_runs(labels):
+    """Month labels as compact calendar runs: "Jan–Aug 2024", "Nov 2024–Feb 2025, Jun 2025"."""
+    keyed = sorted({(_month_key(m), str(m)) for m in labels if _month_key(m) is not None})
+    runs = []
+    for key, label in keyed:
+        if runs and key == runs[-1][1][0] + 1:
+            runs[-1][1] = (key, label)
+        else:
+            runs.append([(key, label), (key, label)])
+    out = []
+    for (_a, first), (_b, last) in runs:
+        if first == last:
+            out.append(first)
+        elif first.split()[1] == last.split()[1]:
+            out.append(first.split()[0] + "–" + last)
+        else:
+            out.append(first + "–" + last)
+    return ", ".join(out + [str(m) for m in labels if _month_key(m) is None])
+
+
+def _and_list(items):
+    items = list(items)
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+# The note's short name for each cash-after-debt-service line, by row group.
+CASH_LINE_NAMES = {
+    "statement.cash_capex": "cash capex",
+    "statement.cash_tax": "cash tax",
+    "statement.cash_interest": "cash interest",
+    "statement.scheduled_principal": "scheduled principal",
+    "statement.cash_after_debt_service": "cash after debt service",
+    "statement.cash_after_debt_service_margin": "cash after debt service margin",
+}
+
+
+def _statement_gaps(why):
+    """[(cause, plain words, input line, input months)] for one cell's stated reason."""
+    out = []
+    # A reason may join several (one per month); a tail that is only a
+    # qualifier of the part before it ("...; no model substitution.") adds nothing.
+    for part in [p.strip() for p in str(why or "").split("; ") if p.strip()]:
+        for pattern, cause, words in STATEMENT_GAP_WORDS:
+            hit = re.search(pattern, part)
+            if not hit:
+                continue
+            line = (hit.groupdict().get("line") or "").strip().rstrip(".")
+            months = [m.strip() for m in (hit.groupdict().get("months") or "").split(",") if m.strip()]
+            if cause == "zero":
+                words = "because " + line + " is zero"
+            out.append((cause + (":" + line if line else ""), words, line, months))
+            break
+    return out or [("other", "the run gives no figure here", "", [])]
+
+
+def _gap_words(cause, words, line, months):
+    if cause.startswith("input:"):
+        return ("because the workbook has no " + _and_list(line.split(", ")) + " figure for "
+                + _month_runs(months))
+    return words
+
+
+def statement_gap_note(rows, columns, months):
+    """The one note under a statement table: every blank cell, grouped by cause.
+
+    `rows` is [(row, column key, reason)] in table order; `columns` the table's
+    (key, label) pairs. Same-cause cells share one clause, their months as a
+    compact range and their total columns by name.
+    """
+    causes = {}
+    for row, key, why in rows:
+        for cause, words, line, inputs in _statement_gaps(why):
+            entry = causes.setdefault(cause, {"words": words, "line": line, "inputs": [], "rows": {}})
+            entry["inputs"] += inputs
+            entry["rows"].setdefault(id(row), [row, []])[1].append(key)
+    labels = dict(columns)
+    every = [key for key, _label in columns]
+    clauses = []
+    for cause, entry in causes.items():
+        spans = {}
+        for row, keys in entry["rows"].values():
+            keys = [k for k in every if k in keys]
+            spans.setdefault(tuple(keys), []).append(row)
+        subjects = []
+        for keys, group in spans.items():
+            if cause.startswith("cash_"):
+                # Name only the cash lines that are blank here: one whose operands
+                # are filled keeps its figures when only the total disagrees.
+                names = [CASH_LINE_NAMES.get(r.get("group")) or str(r.get("label") or "").strip() for r in group]
+                who = "the " + _and_list(names) + (" lines" if len(names) > 1 else " line")
+            else:
+                who = _and_list([str(r.get("label") or "").strip() for r in group])
+            where = []
+            if list(keys) != every:
+                shown = [k for k in keys if k in months]
+                totals = [labels[k] for k in keys if k not in months]
+                if shown:
+                    where.append(_month_runs(shown))
+                if totals:
+                    where.append("the " + _and_list(totals) + " column" + ("s" if len(totals) > 1 else ""))
+            subjects.append(who + (" for " + " and ".join(where) if where else ""))
+        clauses.append(_and_list(subjects) + ", " + _gap_words(cause, entry["words"], entry["line"], entry["inputs"]))
+    return ("Not shown: " + "; ".join(clauses) + ".") if clauses else ""
+
+
+def statement_as_reported_note(rows, columns, months):
+    """The note under a statement naming the rows no standard line took.
+
+    Only rows the placement step marked "other" and that carry a figure in at
+    least one of the table's `columns` are named. A heading row with no figure
+    is left to the gap note, which names it as blank. A month built before
+    statement rows carried a role names none, so it prints no note.
+    """
+    def has_figure(row):
+        return any((row['cells'][months.index(key)] if key in months else row.get(key)) is not None
+                   for key, _label in columns)
+    labels = [str(r.get("label") or "").strip() for r in rows if r.get("role") == "other" and has_figure(r)]
+    labels = [label for label in labels if label]
+    if not labels:
+        return ""
+    one = len(labels) == 1
+    if any("," in label for label in labels):
+        # A label with its own comma ("PP&E, net") would blur a comma-joined list.
+        named = labels[0] if one else "; ".join(labels[:-1]) + "; and " + labels[-1]
+    else:
+        named = _and_list(labels)
+    return ("Shown as the borrower reports " + ("it" if one else "them") + ", because "
+            + ("it does" if one else "they do") + " not match a standard line: " + named + ".")
+
+
+def statement_gap_heads(why):
+    """The month-free part of each clause the table note prints for this reason."""
+    return list(dict.fromkeys(
+        _gap_words(*gap).split(" figure for ")[0] if gap[0].startswith("input:") else gap[1]
+        for gap in _statement_gaps(why)))
+
+
+def statement_gap_words(why):
+    """One blank cell's reason, for its popup."""
+    words = "; ".join(dict.fromkeys(_gap_words(*gap) for gap in _statement_gaps(why)))
+    return words[len("because "):] if words.startswith("because ") else words
+
+
+STATEMENT_TITLES = [("income_review", "Income statement review"),
+                    ("cashflow_review", "Cash flow review"),
+                    ("balance_review", "Balance sheet review")]
+
+
+def statement_gaps_text(payload, section):
+    """The 'Not shown: ...' sentence for one statement: every blank cell and every
+    line left out, grouped by cause. Data quality prints it; the table does not
+    (the design system's rule: a page does not list what it lacks)."""
+    t = payload['sections'].get(section, {}).get('table')
+    if not t:
+        return ''
+    months = t['months']
+    totals = t.get('totals')
+    if totals is None:
+        year = (t.get('ytd_months') or months or ['? ?'])[-1].split()[-1]
+        totals = [{'id': 'ytd', 'label': 'YTD '+year, 'months': t['ytd_months']}] if t.get('flow') and t.get('ytd_months') else []
+    columns = [(mo, mo) for mo in months] + [(col['id'], col['label']) for col in totals]
+    gaps = []
+    for row in t['rows']:
+        for key, _label in columns:
+            value = row['cells'][months.index(key)] if key in months else row.get(key)
+            why = (row.get('unavailable') or {}).get('YTD' if key == 'ytd' else key)
+            if value is None:
+                why = why or 'No reported value at the named model input/period.'
+            if why:
+                gaps.append((row, key, why))
+    for row in t.get('omitted_rows') or []:
+        gaps.extend((row, key, row.get('reason')) for key, _label in columns)
+    return statement_gap_note(gaps, columns, months)
+
+
 def render_table(payload, section, title):
     """One flat statement and its exact print panels; folding never changes values."""
     t = payload['sections'][section].get('table')
@@ -2127,25 +3799,23 @@ def render_table(payload, section, title):
         totals = [{'id': 'ytd', 'label': 'YTD '+year, 'months': t['ytd_months']}] if t.get('flow') and t.get('ytd_months') else []
     columns = [(mo, mo) for mo in months] + [(col['id'], col['label']) for col in totals]
     groups = {r['group'] for r in t['rows'] if r.get('role') == 'child'}
-    notes = {}
+    gaps = []
     prefix = 'statement-' + section
 
     def col_hops(key):
         col_months = [key] if key in months else next(col['months'] for col in totals if col['id'] == key)
-        hops = []
-        for mo in col_months:
-            ref = {'store': t.get('model_store'), 'path_in_store': t.get('model_path_in_store'),
-                   'sheet': t['sheet'], 'url': t.get('model_url'), 'period': mo,
-                   'upstream': [dict(u, period=u.get('period') or mo) for u in (t.get('column_sources') or {}).get(mo) or []],
-                   'coverage': (t.get('column_coverage') or {}).get(mo) or [], 'coverage_error': t.get('coverage_error')}
-            hops.extend(hop_list([ref]))
-        return hops
+        # One list for the whole column, so each month's file shares one heading.
+        return hop_list([{'store': t.get('model_store'), 'path_in_store': t.get('model_path_in_store'),
+                          'sheet': t['sheet'], 'url': t.get('model_url'), 'period': mo,
+                          'upstream': [dict(u, period=u.get('period') or mo) for u in (t.get('column_sources') or {}).get(mo) or []],
+                          'coverage': (t.get('column_coverage') or {}).get(mo) or [], 'coverage_error': t.get('coverage_error')}
+                         for mo in col_months])
 
     def table_html(cols, printing=False):
         # Paper never opens a trace, so the print panels carry figures and row
         # methods only; the per-cell traces live once, in the screen table.
         heading = ''.join('<th class="n">' + esc(label) + '</th>' if printing else
-                          '<th class="n"><span class="trc" data-hops=\'' + esc(json.dumps(col_hops(key))) +
+                          '<th class="n" data-col="' + esc(key) + '"><span class="trc" data-hops=\'' + esc(json.dumps(col_hops(key))) +
                           '\' data-calc="' + esc('Reported month '+label if key in months else 'The declared '+label+' statement window.') +
                           '">' + esc(label) + '</span></th>' for key, label in cols)
         body = []
@@ -2165,9 +3835,8 @@ def render_table(payload, section, title):
                 why = (row.get('unavailable') or {}).get(trace_key)
                 if value is None:
                     why = why or 'No reported value at the named model input/period.'
-                if why:
-                    note = notes.setdefault(why, len(notes)+1)
-                    shown += '<sup title="' + esc(why) + '"> [' + str(note) + ']</sup>'
+                if why and not printing:
+                    gaps.append((row, key, why))
                 covered, requested = row.get(key+'_months_covered'), row.get(key+'_months_requested')
                 if covered is not None and covered < (requested or 0):
                     shown += f' <span class="cmp">({covered} of {requested} months carried data)</span>'
@@ -2176,7 +3845,18 @@ def render_table(payload, section, title):
                     continue
                 refs = (row.get('trace_refs') or {}).get(trace_key)
                 hops = hop_list(refs_to_hops(refs, payload.get('stores') or {})) if refs is not None else col_hops(key)
-                calc = row.get('method') or 'As reported.'
+                # The row states its method once, on the row. A cell carries only what
+                # is particular to its own figure: how a total column is made, or why
+                # the figure is not shown. A cell with nothing of its own answers with
+                # the row's method.
+                calc = ''
+                if value is None and why:
+                    # A blank cell answers why it is blank, and only that: it was not
+                    # arrived at, so it names no method and no source.
+                    cells.append('<td class="n' + (' spot' if key not in months else '') + '" data-gap'
+                                 ' data-calc="' + esc('Not shown: ' + statement_gap_words(why) + '.') +
+                                 '" data-hops=\'[]\'>' + shown + '</td>')
+                    continue
                 if key not in months:
                     if row.get('ytd_is_closing_balance'):
                         calc += " The closing month's balance, not the sum of monthly balances."
@@ -2187,27 +3867,62 @@ def render_table(payload, section, title):
                     elif unit == 'usd':
                         calc += ' The monthly inputs, added up.'
                 if why:
-                    calc += ' '+why
-                cells.append('<td class="n' + (' spot' if key not in months else '') + '" data-calc="' + esc(calc) +
-                    '" data-hops=\'' + esc(json.dumps(hops, sort_keys=True)) + '\'>' + shown + '</td>')
+                    calc += ' Not shown: ' + statement_gap_words(why) + '.'
+                calc = calc.strip()
+                cells.append('<td class="n' + (' spot' if key not in months else '') + '"' +
+                    (' data-calc="' + esc(calc) + '"' if calc else '') +
+                    ' data-hops=\'' + esc(json.dumps(hops, sort_keys=True)) + '\'>' + shown + '</td>')
             attrs = ' data-role="' + esc(row.get('role') or 'other') + '" data-group="' + esc(row.get('group') or '') + '"'
             if not printing:
-                attrs += ' id="' + row_id + '"'
-            body.append('<tr' + attrs + ' data-method="' + mth(row.get('method') or 'As reported.') + '"><td>' + label + '</td>' + ''.join(cells) + '</tr>')
-        return ('<table class="traced statement-table" data-statement-section="' + section + '" data-statement-layout="' +
+                # The model line the row reads, so a jump link can name the row it lands on.
+                attrs += ' id="' + row_id + '" data-row="' + esc(row.get('model_row_label') or row['label']) + '"'
+            body.append('<tr' + attrs + ' data-method="' + mth(_row_method(row)) + '"><td>' + label + '</td>' + ''.join(cells) + '</tr>')
+        # The screen table names its latest month: a jump link lands in that column.
+        latest = '' if printing or not months else ' data-latest="' + esc(months[-1]) + '"'
+        return ('<table class="traced statement-table" data-statement-section="' + section + '"' + latest + ' data-statement-layout="' +
                 ('print' if printing else 'screen') + '" data-statement-columns=\'' + esc(json.dumps([key for key,_ in cols])) +
                 '\'><thead><tr><th>' + esc(title) + ' ' + _unit_word(scale) + '</th>' + heading + '</tr></thead><tbody>' + ''.join(body) + '</tbody></table>')
 
-    controls = ('<div class="statement-controls"><button type="button" data-statement-view aria-pressed="false">Every line</button>'
-                '<span>Open a standard line for supported detail. Unplaced rows remain visible.</span></div>') if groups else ''
+    controls = ('<div class="statement-controls"><button type="button" class="btn outline sm" data-statement-view aria-pressed="false">Every line</button>'
+                '<span>Open a standard line to see the borrower\'s lines that add up to it.</span></div>') if groups else ''
     screen = '<div class="statement-screen">' + controls + '<div class="statement-frame">' + table_html(columns) + '</div></div>'
     panels = ''.join('<section class="statement-print-panel"><h3>' + esc(title) + ' — columns ' + str(start+1) + '–' +
         str(min(start+6,len(columns))) + ' of ' + str(len(columns)) + '</h3>' + table_html(columns[start:start+6], True) + '</section>'
         for start in range(0,len(columns),6))
-    footnotes = '<ol class="statement-notes">' + ''.join('<li value="' + str(index) + '">' + esc(reason) + '</li>' for reason,index in notes.items()) + '</ol>' if notes else ''
+    # Lines the run could not fill in any column are left out of the table;
+    # the same note names them and says why.
+    for row in t.get('omitted_rows') or []:
+        gaps.extend((row, key, row.get('reason')) for key, _label in columns)
+    # What the table leaves blank or out is said once, in Data quality
+    # (statement_gaps_text); each blank cell's own box still says why.
+    footnotes = ''
+    reported = statement_as_reported_note(t['rows'], columns, months)
+    footnotes = ('<p class="statement-as-reported">' + esc(reported) + '</p>' if reported else '') + footnotes
     coverage = [r for r in t['rows'] if r.get('fold_coverage')]
     scope = ''.join('<p class="statement-scope">' + esc(r['label'] + ': ' + r['method']) + '</p>' for r in coverage)
     return '<div class="statement" data-statement="' + section + '">' + screen + '<div class="statement-print">' + panels + '</div>' + scope + footnotes + '</div>'
+
+
+# The run's own method lines for these rows say how the plugin came by the figure,
+# not how it is made. The page prints the reader's words instead, from this one
+# place (statement_values.py keeps the run's own line in the payload).
+_LEGACY_LEVERAGE = "Quoted from the covenant test result for each month; never worked out again here."
+_DAY_METHOD = {
+    "statement.dso_days": "Accounts receivable at month end \u00f7 the month's revenue \u00d7 the days in the month.",
+    "statement.dpo_days": "Accounts payable at month end \u00f7 the month's operating cost of goods sold \u00d7 the days in the month.",
+    "statement.dio_days": "Inventory at month end \u00f7 the month's operating cost of goods sold \u00d7 the days in the month.",
+}
+
+
+def _row_method(row):
+    """A statement row's method line, in the reader's words. The days rows' formulas
+    live here only, so every run, saved or new, prints the same wording."""
+    m = row.get("method") or "As reported."
+    if row.get("group") in _DAY_METHOD:
+        return _DAY_METHOD[row["group"]]
+    if m == _LEGACY_LEVERAGE:
+        return "The leverage figure from that month's covenant test."
+    return m
 
 
 def _col_calc(t, col, ytd_head="YTD"):
@@ -2254,6 +3969,128 @@ def render_revenue_quality(payload, stores):
 LIQUIDITY_ORDER = ["cash", "cash-floor", "burn-1m", "burn-3m-avg",
                    "months-to-floor-1m", "months-to-floor-3m"]
 
+# With no cash floor for the month the runway block has nothing to measure months
+# against; it prints only the figures it has, and Data quality says so once. "No
+# floor" covers more than "no covenant": a minimum-cash covenant whose first step
+# comes later, a gap step in force, or a threshold that is not a number all read
+# as no floor (three_statement_analysis.resolve_cash_floor), so the sentence says
+# only what is true in every case.
+NO_FLOOR_WORDS = ("No cash floor is in force or could be read for this month, so "
+                  "months to a floor are not worked out.")
+
+
+def _no_floor(rec):
+    """The record a run writes when no cash floor applies to the month (old runs and new)."""
+    return (str(rec.get("what") or "") == "Cash floor"
+            and rec.get("kind") in ("runway_not_measured", "cash_floor_absent"))
+
+
+def _months_between(window):
+    """'2026-04..2026-06' as its months, oldest first: ['2026-04', '2026-05', '2026-06']."""
+    m = re.fullmatch(r"(\d{4})-(\d{2})\.\.(\d{4})-(\d{2})", str(window or ""))
+    if not m:
+        return []
+    y, mo, y2, mo2 = (int(x) for x in m.groups())
+    out = []
+    while (y, mo) <= (y2, mo2) and len(out) < 36:
+        out.append(f"{y:04d}-{mo:02d}")
+        y, mo = (y + 1, 1) if mo == 12 else (y, mo + 1)
+    return out
+
+
+def _short_month(period):
+    """'2026-04' the way the statement tables head their columns: Apr 2026."""
+    full = _pretty_period(period)
+    return f"{full[:3]} {full.split()[-1]}" if full and " " in str(full) else full
+
+
+def _net_change_by_month(payload, label, months, scale):
+    """The cash flow statement's own monthly change in cash, in dollars, when the
+    review shows the line the burn was read from."""
+    t = (payload["sections"].get("cashflow_review") or {}).get("table") or {}
+    row = next((r for r in t.get("rows") or []
+                if label and (r.get("model_row_label") or r.get("label")) == label), None)
+    if row is None:
+        return None
+    out = []
+    for mo in months:
+        word = _short_month(mo)
+        if word not in (t.get("months") or []):
+            return None
+        v = row["cells"][t["months"].index(word)]
+        if v is None:
+            return None
+        out.append((word, v * scale))
+    return out
+
+
+def _liquidity_trace(payload, f, figs_by_field):
+    """Each runway figure's own box: what it is, its labelled lines, and only the
+    sources it reads. The engine's working note stays in the archive for audit; it
+    names settings files and variables a reader cannot act on."""
+    field, v = f.get("field"), f.get("value")
+    hops = f.get("hops") or []
+    period = payload.get("identity", {}).get("period")
+    month = _pretty_period(period) or "the month"
+    mon = _short_month(period) or month
+    cash_hops = [h for h in hops if ".." not in str(h.get("period") or "")][:1]
+    change = next((h for h in hops if ".." in str(h.get("period") or "")), None)
+    window = _months_between(change.get("period")) if change else []
+    sheet = str((cash_hops[0].get("sheet") if cash_hops else "") or "balance sheet").lower()
+    if field == "cash":
+        return f"Cash at the end of {month}, as the {sheet} reports it.", [], cash_hops
+    if field == "burn_1m" and v is not None:
+        last = dict(change) if change else None
+        if last:
+            last["period"] = window[-1] if window else last.get("period")
+            last["cells"] = str(last.get("cells") or "").split(":")[-1] or None
+            ups = [u for u in last.get("upstream") or [] if u.get("period") == last["period"]]
+            last["upstream"] = ups or last.get("upstream") or []
+        if v < 0:
+            steps = [{"l": f"Net change in cash, {mon}", "v": usd(-v)},
+                     {"l": "Cash added, last month", "v": usd(-v), "res": True}]
+            return (f"{month}'s change in cash from the cash flow statement. Cash grew, "
+                    "so the row shows the cash added.", steps, [last] if last else [])
+        steps = [{"l": f"Net change in cash, {mon}", "v": usd(-v)},
+                 {"l": "Cash burn, last month", "v": usd(v), "res": True}]
+        return (f"{month}'s change in cash from the cash flow statement, with the sign "
+                "turned: a fall in cash is a burn.", steps, [last] if last else [])
+    if field == "burn_3m_avg" and v is not None:
+        span = (f"{_pretty_period(window[0])} to {_pretty_period(window[-1])}"
+                if len(window) > 1 else month)
+        short_span = (f"{_short_month(window[0])}–{_short_month(window[-1])}"
+                      if len(window) > 1 else mon)
+        scale = float(f.get("scaled_by") or 1.0)
+        monthly = _net_change_by_month(payload, change.get("label") if change else None,
+                                       window, scale)
+        if monthly and abs(-sum(x for _m, x in monthly) / len(monthly) - v) > 1:
+            monthly = None      # the review's line is not the one the burn read
+        steps = ([{"l": f"Net change in cash, {m}", "v": usd(x)} for m, x in monthly]
+                 if monthly else
+                 [{"l": f"Average net change in cash, {short_span}", "v": usd(-v)}])
+        if v < 0:
+            steps.append({"l": "Average cash added", "v": usd(-v), "res": True})
+            return (f"The average monthly change in cash over {span}. Cash grew on "
+                    "average, so the row shows the cash added.", steps,
+                    [change] if change else [])
+        steps.append({"l": "Average, with the sign turned", "v": usd(v), "res": True})
+        return (f"The average monthly change in cash over {span}, with the sign turned: "
+                "a fall in cash is a burn.", steps, [change] if change else [])
+    if field and field.startswith("months_to_floor") and v is not None:
+        burn = figs_by_field.get("burn_1m" if field.endswith("1m") else "burn_3m_avg") or {}
+        cash = figs_by_field.get("cash") or {}
+        floor = figs_by_field.get("cash_floor") or {}
+        steps = [{"l": "Cash", "v": usd(cash.get("value"))},
+                 {"l": "Less the cash floor", "v": usd(floor.get("value"))},
+                 {"l": "Divided by the monthly burn", "v": usd(burn.get("value"))},
+                 {"l": f.get("label") or "Months to the floor",
+                  "v": _steps_text(by_unit(v, "months")), "res": True}]
+        return ("Cash above the floor, divided by the monthly burn.", steps,
+                cash_hops + ([change] if change else []))
+    if field == "cash_floor":
+        return (f"The minimum cash this facility must hold at {month}.", [], hops)
+    return f.get("calc"), [], hops
+
 
 def render_liquidity(payload, stores):
     """How long the cash lasts, printed from the run rather than worked out here.
@@ -2271,31 +4108,50 @@ def render_liquidity(payload, stores):
         recs = absent_for(payload, "balance_review", {"liquidity_absent"})
         return "".join(absent_note(r) for r in recs)
     order = {k: i for i, k in enumerate(LIQUIDITY_ORDER)}
+    by_field = {f.get("field"): f for f in figs.values()
+                if str(f.get("id") or "").startswith("liquidity.")}
     trs = []
     for row in sorted(rows, key=lambda r: (order.get(str(r.get("id")), 99),
                                            str(r.get("id")))):
+        if row.get("value") is None:
+            # Only figures print. An older run also wrote "Floor unresolved" rows
+            # for a deal with no floor; Data quality now says that once.
+            continue
         f = figs.get(row.get("figure_id"))
-        if row.get("value") is None and row.get("words"):
-            # a stated fact, not a figure: no trace, no number to click
-            cell = f'<span class="small muted">{esc(row["words"])}</span>'
+        label = row.get("label")
+        text = by_unit(row.get("value"), row.get("unit"))
+        if row.get("field") in ("burn_1m", "burn_3m_avg") and row["value"] < 0:
+            # A negative burn is cash coming in: say so, with a positive figure.
+            label = str(label).replace("Cash burn", "Cash added")
+            text = by_unit(-row["value"], row.get("unit"))
+        if f is not None:
+            calc, steps, hops = _liquidity_trace(payload, f, by_field)
+            cell = trc_raw(text, calc, hop_list(hops), steps)
         else:
-            text = by_unit(row.get("value"), row.get("unit"))
-            cell = (trc(f, text) if f is not None
-                    else trc_raw(text, block.get("calc"),
-                                 hop_list(refs_to_hops(block.get("source_ref") or [],
-                                                       stores))))
-        trs.append(f'      <tr><td>{esc(row.get("label"))}</td>'
+            cell = trc_raw(text, block.get("calc"),
+                           hop_list(refs_to_hops(block.get("source_ref") or [], stores)))
+        trs.append(f'      <tr><td>{esc(label)}</td>'
                    f'<td class="n">{cell}</td></tr>')
     gaps = "".join(
         f'  <p class="small muted" style="margin:6px 0 0">'
-        f'<b>{esc(a.get("what"))}:</b> {esc(a.get("reason"))}.</p>\n'
-        for a in absent_for(payload, "balance_review", {"runway_not_measured"}))
-    return ('  <p class="small muted" style="margin:0 0 6px">Two ways of measuring '
-            'the burn, because they answer differently. <b>Open any figure</b> to '
-            'see how it was worked out.</p>\n'
-            '  <div class="tblwrap">\n  <table>\n'
+        f'<b>{esc(a.get("what"))}:</b> {esc(str(a.get("reason") or "").rstrip("."))}.</p>\n'
+        for a in absent_for(payload, "balance_review", {"runway_not_measured"})
+        if not _no_floor(a))
+    return ('  <div class="tblwrap">\n  <table>\n'
             '    <tbody>\n' + "\n".join(trs) + '\n    </tbody>\n  </table>\n  </div>\n'
             + gaps)
+
+
+def aging_bucket_name(label):
+    """An aging bucket the way a reader says it: Current, 1–30 days, Over 90 days."""
+    s = str(label or "").strip()
+    m = re.fullmatch(r"(\d+)\s*-\s*(\d+)(?:\s*days?)?", s, re.I)
+    if m:
+        return f"{m.group(1)}–{m.group(2)} days"
+    m = re.fullmatch(r"(?:>|over\s*)(\d+)(?:\s*days?)?|(\d+)\s*\+(?:\s*days?)?", s, re.I)
+    if m:
+        return f"Over {m.group(1) or m.group(2)} days"
+    return s[:1].upper() + s[1:]
 
 
 def render_aging(payload, stores):
@@ -2304,23 +4160,48 @@ def render_aging(payload, stores):
     if not ag:
         return ""
     tables = []
+    when = ag.get("as_of") or _pretty_period(payload.get("identity", {}).get("period"))
     for side, title in (("ar", "Receivables"), ("ap", "Payables")):
         block = ag.get(side) or {}
-        hops = hop_list(refs_to_hops(block.get("source_refs") or [], stores))
-        calc = block.get("calc") or f"{title} by age, as the borrower exported them."
+        refs = block.get("source_refs") or []
+        # The export's own rows; the model cells the run read for days outstanding
+        # belong to that figure, not to a bucket.
+        export = [r for r in refs if not r.get("cells")] or refs
+        total_refs = [r for r in export if isinstance(r.get("row"), int)] or export
+        bucket_refs = [r for r in export if not isinstance(r.get("row"), int)] or export
+        bucket_hops = hop_list(refs_to_hops(bucket_refs, stores))
+        total_hops = hop_list(refs_to_hops(total_refs, stores))
+        both_hops = hop_list(refs_to_hops(bucket_refs + [r for r in total_refs
+                                                          if r not in bucket_refs], stores))
+        word = title.lower()
         buckets = block.get("buckets") or []
         if not buckets and block.get("total") is None:
             continue
         trs = []
         for b in buckets:
-            trs.append(f'      <tr><td>{esc(b.get("label"))}</td>'
-                       f'<td class="n">{trc_raw(usd(b.get("value")), calc, hops)}</td>'
-                       f'<td class="n small">{trc_raw(share(b.get("pct")), calc, hops)}</td></tr>')
+            name = aging_bucket_name(b.get("label"))
+            amount = trc_raw(usd(b.get("value")),
+                             f"{name} {word} at {when}, as the borrower's aging export "
+                             f"lists them.", bucket_hops)
+            pct = (trc_raw(share(b.get("pct")),
+                           f"{name} {word} as a share of all {word} at {when}.",
+                           both_hops,
+                           [{"l": name, "v": usd(b.get("value"))},
+                            {"l": f"All {word}", "v": usd(block.get("total"))},
+                            {"l": "Share", "v": _steps_text(share(b.get("pct"))), "res": True}])
+                   if block.get("total") else
+                   trc_raw(share(b.get("pct")),
+                           f"{name} {word} as a share of all {word} at {when}.", both_hops))
+            trs.append(f'      <tr><td>{esc(name)}</td>'
+                       f'<td class="n">{amount}</td>'
+                       f'<td class="n small">{pct}</td></tr>')
         if block.get("total") is not None:
+            total = trc_raw(usd(block["total"]),
+                            f"All {word} at {when}: the export's total row. The buckets "
+                            f"above add up to it.", total_hops)
             trs.append(f'      <tr><td><b>Total</b></td>'
-                       f'<td class="n"><b>'
-                       f'{trc_raw(usd(block["total"]), calc, hops)}'
-                       f'</b></td><td class="n small">&mdash;</td></tr>')
+                       f'<td class="n"><b>{total}</b></td>'
+                       f'<td class="n small">&mdash;</td></tr>')
         tables.append('    <div class="tblwrap">\n    <table>\n'
                       f'      <thead><tr><th>{title} by age (US$)</th>'
                       '<th class="n">Amount</th><th class="n">Share</th></tr></thead>\n'
@@ -2328,10 +4209,10 @@ def render_aging(payload, stores):
                       + '\n      </tbody>\n    </table>\n    </div>')
     if not tables:
         return ""
+    # A card's period goes on a grey line under its title, not on the title line.
     as_of = ("" if not ag.get("as_of") else
-             f' <span class="small muted" style="font-weight:400;text-transform:none;'
-             f'letter-spacing:0">&mdash; {esc(ag["as_of"])}</span>')
-    return ('  <h3 style="margin-top:12px">A/R and A/P aging' + as_of + '</h3>\n'
+             f'  <p class="card-period">{esc(ag["as_of"])}</p>\n')
+    return ('  <h3 class="sub-h">A/R and A/P aging</h3>\n' + as_of +
             '  <div class="grid2">\n' + "\n".join(tables) + '\n  </div>')
 
 
@@ -2366,17 +4247,106 @@ def registry_rows(payload):
         n = len(archived)
         rows.append({"id": ARCHIVE_ROW_ID, "group": "working_analysis",
                      "name": "Archived analysis outputs",
-                     "words": f'{n} gated output{"" if n == 1 else "s"} from this run, '
-                              f'kept beside the monitoring model in this borrower\'s '
+                     "words": f'{n} analysis result{"" if n == 1 else "s"} from this run, '
+                              f'kept with the monitoring workbook in this borrower\'s '
                               f'monitoring folder',
                      "dated": f'{_pretty_period(payload["identity"].get("period"))} run',
                      "url": None, "linked": False})
+    rows = _with_month_inputs(payload, rows)
+    rows = _collapse_submissions(rows)
     order = {g: i for i, (g, _w) in enumerate(FILE_GROUP_WORDS)}
     return sorted(rows, key=lambda d: (order.get(d.get("group"), len(order)),
                                        str(d.get("name"))))
 
 
+def _ym(v):
+    """A registry date as YYYY-MM, when it is one: "2026-06", "June 2026", "Jun 2026"."""
+    s = str(v or "").strip()
+    if re.match(r"\d{4}-\d{2}", s):
+        return s[:7]
+    m = re.fullmatch(r"([A-Za-z]{3})[a-z]*\s+(\d{4})", s)
+    if m and m.group(1).title() in MONTH_ABBR:
+        return f"{m.group(2)}-{MONTH_ABBR.index(m.group(1).title()) + 1:02d}"
+    return None
+
+
+def _collapse_submissions(rows):
+    """Every file the borrower submitted stays listed, one row per file name: the
+    latest opens from the name, and the line says how many there are and the months
+    they cover. Ninety rows saying the same sentence buried the five that matter."""
+    subs = [d for d in rows if d.get("group") == "borrower_submissions"]
+    by_name = {}
+    for d in subs:
+        by_name.setdefault(_registry_name(d), []).append(d)
+    out = [d for d in rows if d.get("group") != "borrower_submissions"]
+    for name, docs in by_name.items():
+        if len(docs) == 1:
+            out.append(docs[0])
+            continue
+        months = sorted(m for m in (_ym(d.get("dated")) for d in docs) if m)
+        # "Sep 2024 –" stays on one line when the date column is narrow (phones).
+        short = lambda m: _short_month(m).replace(" ", "\u00a0")
+        latest = max(docs, key=lambda d: (_ym(d.get("dated")) or "", bool(_web_url(d.get("url")))))
+        row = dict(latest, words=f"{len(docs)} files",
+                   note=f"{len(docs)} files the borrower submitted; not independently assessed.",
+                   dated=(None if not months else
+                          html.unescape(_span_words([short(months[0]), short(months[-1])]))
+                          .replace(" \u2013", "\u00a0\u2013")
+                          if months[0] != months[-1] else short(months[0])))
+        out.append(row)
+    return out
+
+
+def _with_month_inputs(payload, rows):
+    """A file this month's figures read beyond the statement package -- the aging
+    export -- is listed under Monthly reporting too, not only among the borrower's
+    submissions."""
+    ag = (payload["sections"].get("balance_review") or {}).get("aging") or {}
+    refs = list(ag.get("source_refs") or [])
+    for side in ("ar", "ap"):
+        refs += (ag.get(side) or {}).get("source_refs") or []
+    have = {(d.get("store"), d.get("path_in_store")) for d in rows
+            if d.get("group") == "monthly_reporting"}
+    period = payload.get("identity", {}).get("period")
+    added = []
+    for r in refs:
+        key = (r.get("store"), r.get("path_in_store"))
+        if r.get("cells") or not r.get("path_in_store") or key in have:
+            continue
+        have.add(key)
+        twin = next((d for d in rows if (d.get("store"), d.get("path_in_store")) == key), {})
+        added.append({"id": "monthly_reporting.aging." + _registry_name(
+                          {"name": r["path_in_store"]}),
+                      "group": "monthly_reporting",
+                      "name": twin.get("name") or r["path_in_store"],
+                      "store": r.get("store"), "path_in_store": r["path_in_store"],
+                      "sheet": None, "url": twin.get("url") or r.get("url"),
+                      "dated": period,
+                      "note": "The receivables and payables aging export the aging tables read."})
+    return rows + added
+
+
+def _dated_words(v):
+    """What a registry line is dated or covers: a day, a month or a span of months.
+    A longer note in the record -- why this file was chosen -- is not a date."""
+    if not v:
+        return None
+    s_ = str(v).strip()
+    if re.fullmatch(r"\d{4}-\d{2}(-\d{2})?", s_):
+        return _pretty_when(s_)
+    if len(s_) <= 30:
+        return s_
+    m = re.search(r"covering (\d{4}-\d{2}) through (\d{4}-\d{2})", s_)
+    if m:
+        # plain text: the cell escapes it
+        return html.unescape(_span_words([_short_month(m.group(1)), _short_month(m.group(2))]))
+    return None
+
+
 def render_files_registry(payload, keyed, empties):
+    """The registry as the design system's description table (element 30, as the
+    Company card draws it): each document's name with what it is under it, and the
+    date it carries or covers on the right."""
     rows = registry_rows(payload)
     if not rows:
         return absent_note({"what": "The source-document registry",
@@ -2386,33 +4356,119 @@ def render_files_registry(payload, keyed, empties):
         if d.get("group") != seen:
             seen = d.get("group")
             head = dict(FILE_GROUP_WORDS).get(seen, str(seen).replace("_", " ").title())
-            out.append(f'      <tr><td class="grp" colspan="3">{head}</td></tr>')
-        name = esc(d.get("name"))
-        if _web_url(d.get("url")):
-            cell = (f'<a class="doclink" target="_blank" rel="noopener" '
-                    f'href="{esc(_web_url(d["url"]))}">{name}</a>')
-        else:
-            cell = name
-        if d.get("words"):
+            out.append(f'      <tr class="grp"><td colspan="2">{head}</td></tr>')
+        name = esc(_registry_name(d))
+        url = _web_url(d.get("url"))
+        if url:
+            name = (f'<a class="doclink" target="_blank" rel="noopener" '
+                    f'href="{esc(url)}">{name}</a>')
+        if d.get("id") != ARCHIVE_ROW_ID:
+            file_name = os.path.basename(str(d.get("path_in_store") or "").replace("\\", "/")) or _registry_name(d)
+            src = {"n": short_file_name(file_name), "f": SEP.join([p for p in (file_name, d.get("sheet")) if p]),
+                   "c": f"page {d['page']}" if d.get("page") is not None else "",
+                   "q": _registry_box(d)[len(_registry_name(d) + " - "):]}   # a file name may hold " - " itself
+            name = (f'<span class="{"srclink" if url else "srcmiss"}"'
+                    + (f' data-href="{esc(url)}"' if url else "")
+                    + f' title="{esc(_registry_box(d))}"'
+                    + f" data-src='{esc(json.dumps(src, sort_keys=True))}'>{name}</span>")
+        cell = name
+        if d.get("words") and len(str(d["words"])) <= SHORT_WORDS:
             cell += f' <span class="small muted">&mdash; {esc(d["words"])}</span>'
-        if d.get("path_in_store") or d.get("unlocated_reason"):
-            cell += f' <span class="small muted">&mdash; {esc(_reference_text(d))}</span>'
-        elif not d.get("url"):
-            cell += ' <span class="small muted">&mdash; Source unresolved: no recorded location</span>'
-        note = ("Borrower submission; not independently assessed."
-                if d.get('group') == 'borrower_submissions' else
-                keyed_cell(keyed, "DOCUMENT_NOTES", str(d.get("id")), empties))
-        dated = d.get("dated")
-        dated_cell = ("&mdash;" if not dated else
-                      f'<span class="small">{esc(_pretty_when(dated))}</span>')
-        out.append(f'      <tr><td>{cell}</td><td>{note}</td>'
-                   f'<td>{dated_cell}</td></tr>')
-    return ('  <table>\n'
-            '    <thead><tr><th style="width:32%">Document</th><th>What it is</th>'
-            '<th style="width:16%">Dated / covers</th></tr></thead>\n'
-            '    <tbody>\n' + "\n".join(out) + '\n    </tbody>\n  </table>'
-            + "".join(absent_note(r) for r in absent_for(
-                payload, "files_registry", {"document_not_linked"})))
+        if not d.get("path_in_store") and d.get("unlocated_reason"):
+            cell += ' <span class="small muted">&mdash; not found in the deal\'s folders</span>'
+        if d.get("note"):
+            note = esc(d["note"])
+        elif d.get('group') == 'borrower_submissions':
+            note = "Borrower submission; not independently assessed."
+        else:
+            note = keyed_cell(keyed, "DOCUMENT_NOTES", str(d.get("id")), empties)
+        dated = _dated_words(d.get("dated"))
+        out.append(f'      <tr><td><div class="cs-name">{cell}</div>'
+                   f'<div class="cs-desc">{note}</div></td>'
+                   f'<td class="r">{esc(dated) if dated else "&mdash;"}</td></tr>')
+    return ('  <div class="cs-scroll"><table class="cs-t reg-t">\n'
+            '    <colgroup><col><col class="c-date"></colgroup>\n'
+            '    <thead><tr><th>Document</th><th class="r">Dated / covers</th></tr></thead>\n'
+            '    <tbody>\n' + "\n".join(out) + '\n    </tbody>\n  </table></div>'
+            + render_unlinked(rows, absent_for(payload, "files_registry",
+                                               {"document_not_linked"})))
+
+
+# A registry line names the document the way the reader knows it, then a short
+# note, then its date. Where the document is filed is detail a reader needs only to
+# go and find a file this memo cannot open, so it sits in the line's click box.
+_FOLDER_WORDS = {"source": "the deal's document folder",
+                 "store": "this borrower's monitoring folder"}
+_STORE_PREFIX = re.compile(r"^(source|store):", re.I)
+UNLINKED_LISTED = 10
+# A note beside the name stays short. A longer one -- the setup's account of why
+# this budget file was chosen over its neighbours runs to several hundred words --
+# goes in the click box, where it does not push the table apart.
+SHORT_WORDS = 160
+
+
+def _registry_name(d):
+    """The document's own file name. A name the payload recorded as a stored path
+    prints as its last part, so no folder reaches the line."""
+    name = _STORE_PREFIX.sub("", str(d.get("name") or "")).replace("\\", "/")
+    return name.rsplit("/", 1)[-1] or name
+
+
+def _registry_box(d):
+    """What a registry line's click box says: the document, where it is filed, and
+    whether this memo can open it."""
+    path = str(d.get("path_in_store") or "").replace("\\", "/").strip("/")
+    folder = path.rsplit("/", 1)[0] if "/" in path else ""
+    where = _FOLDER_WORDS.get(d.get("store"), "the deal's folders")
+    if not path:
+        said = ["Not found in the deal's folders, so this memo names it but cannot open it."]
+    elif d.get("store") == "source" and folder:
+        said = [f"Filed in {where}, at {folder}."]
+    else:
+        said = [f"Filed in {where}."]
+    # A longer note in the deal record -- the setup's reasons for picking this
+    # file -- is not shown: the box says what the file is and where it is filed.
+    if d.get("sheet"):
+        said.append(f"Sheet: {d['sheet']}.")
+    if d.get("page") is not None:
+        said.append(f"Page {d['page']}.")
+    if path and not _web_url(d.get("url")):
+        said.append("This memo holds no web link to it.")
+    return _registry_name(d) + " - " + " ".join(said)
+
+
+def render_unlinked(rows, records=()):
+    """The note under the registry: which documents listed above do not open from
+    this memo, said once, with the names as a short list. The run's own record of
+    the gap gives the note its heading, so the gap is named where it shows."""
+    docs = [d for d in rows if d.get("id") != ARCHIVE_ROW_ID]
+    shut = [d for d in docs if not _web_url(d.get("url"))]
+    if not docs:
+        return ""
+    if not shut:
+        return ""       # nothing is missing, so there is nothing to say
+    whats = dict.fromkeys(str(r.get("what") or "").strip().rstrip(".") for r in records)
+    lead = "".join(f"<b>{esc(w)}.</b> " for w in whats if w)
+    click = "Click a document’s name to see the folder it is filed in."
+    if len(shut) == len(docs):
+        return (f'\n  <p class="small muted" id="unlinked-files">{lead}None of the '
+                'documents listed above opens from this memo, because it holds no web '
+                f'link to the folders they are filed in. {click}</p>')
+    n = len(shut)
+    counts = {}
+    for d in shut:
+        counts[_registry_name(d)] = counts.get(_registry_name(d), 0) + 1
+    names = sorted(counts, key=str.lower)
+    items = [f'<li>{esc(k)}{f" ({counts[k]} files)" if counts[k] > 1 else ""}</li>'
+             for k in names[:UNLINKED_LISTED]]
+    if len(names) > UNLINKED_LISTED:
+        more = len(names) - UNLINKED_LISTED
+        items.append(f'<li>and {more} more, shown above without a link</li>')
+    return (f'\n  <p class="small muted" id="unlinked-files">{lead}{n} of the {len(docs)} '
+            f'documents listed above {"does" if n == 1 else "do"} not open from this '
+            f'memo, because it holds no web link to the '
+            f'folder{"" if n == 1 else "s"} {"it is" if n == 1 else "they are"} filed '
+            f'in. {click}</p>\n  <ul class="small muted">' + "".join(items) + '</ul>')
 
 
 # The families the run's own notes fall into, in the order the tab reads them, with
@@ -2506,6 +4562,72 @@ def _generic_summary(fam, members):
     return f'{len(members)} cases of the same kind; the trace lists them.'
 
 
+# Who does what, for a run note that has a fix (report-structure.md -> Tab 5).
+NOTE_ACTIONS = {
+    "links.folder-has-no-address": "The monitor needs that folder's web address connected.",
+}
+GAP_ACTIONS = {
+    "certificate_signature_absent": "Ask the borrower for the signed certificate.",
+    "debt_schedule_absent": "Ask the borrower for a schedule of its borrowings.",
+}
+# Kinds a run no longer writes. A saved run still carries them, and the page they
+# described has changed: the Transaction summary states what the sources contain.
+RETIRED_GAP_KINDS = {"transaction_element_absent"}
+_TERM_WORDS = {"lender / agent": "the lender and agent", "pik rate": "PIK rate",
+               "ecf sweep": "ECF sweep"}
+_STORED_PATH = re.compile(r"(?:source|store):[^\n]*?/([^/\n]+?\.(?:xlsx|xlsm|xls|csv|pdf|docx|html|pptx))")
+
+
+def _plain_words(text):
+    """A run's sentence with stored addresses cut to the file name, and the old
+    'so those rows say so' endings in the words of the cards as they now are."""
+    text = _STORED_PATH.sub(lambda m: m.group(1), str(text or ""))
+    m = re.search(r"do not state (.+?) for this deal, so (?:those rows say so|the Key "
+                  r"terms card leaves them out)\.?$", text)
+    if m:
+        terms = [_TERM_WORDS.get(t.strip(), t.strip()) for t in m.group(1).split(",")]
+        listed = ", ".join(terms[:-1]) + " or " + terms[-1] if len(terms) > 1 else terms[0]
+        text = (text[:m.start()] + "do not state " + listed
+                + ", so the Key terms card leaves them out.")
+    text = re.sub(r" for this borrower, so those rows say so\.$",
+                  ", so the Company card leaves them out.", text)
+    return text
+
+
+def line_words(what):
+    """A statement line as the reader says it: "total_current_assets" is "total
+    current assets", and the run's note on where it is configured is dropped."""
+    return re.sub(r"\s*\(.*\)\s*$", "", str(what or "")).replace("_", " ").strip()
+
+
+def _plain_notes(notes, absent=()):
+    """The run's notes as the reader gets them: one note for every statement line
+    the workbook lacks, named in words; stored addresses cut to the file name; and,
+    where a note has a fix, who does what."""
+    out, missing = [], []
+    for n in notes:
+        nid = str(n.get("id") or "")
+        if nid.startswith("model.line-missing."):
+            missing.append(nid)
+            continue
+        text = _plain_words(n.get("text"))
+        act = NOTE_ACTIONS.get(nid)
+        if act and act not in text:
+            text = text.rstrip() + " " + act
+        out.append(dict(n, text=text))
+    if missing:
+        named = [line_words(a.get("what")) for a in absent if a.get("kind") == "line_not_found"]
+        missing = list(dict.fromkeys(named)) or [
+            nid[len("model.line-missing."):].replace("-", " ") for nid in missing]
+        many = len(missing) > 1
+        out.append({"id": "model.line-missing", "lead": "Lines not in the workbook",
+                    "text": f"The monitoring workbook has no {_and_list(missing)} line"
+                            f"{'s' if many else ''}, so any figure that needs "
+                            f"{'them' if many else 'it'} is left off rather than shown "
+                            f"as zero."})
+    return out
+
+
 def render_data_quality(payload):
     """The run's own mechanical notes, grouped so the count never buries the point.
 
@@ -2515,10 +4637,14 @@ def render_data_quality(payload):
     note that says how many there are and how big they get, and carries every member
     in its trace -- nothing is dropped, and nothing is repeated forty-four times.
     """
-    notes = payload["sections"]["data_quality"].get("notes") or []
+    notes = _plain_notes(payload["sections"]["data_quality"].get("notes") or [],
+                         payload.get("absent") or [])
+    statements = [f'    <li><b>{esc(title)}</b> &mdash; {esc(text)}</li>'
+                  for section, title in STATEMENT_TITLES
+                  for text in [statement_gaps_text(payload, section)] if text]
     if not notes:
-        return ('    <li>Every figure in this memo traces to the borrower\'s own '
-                'reporting for the month.</li>')
+        return "\n".join(['    <li>Every figure in this memo traces to the borrower\'s own '
+                          'reporting for the month.</li>'] + statements)
     grouped = {}
     for n in notes:
         grouped.setdefault(_family_of(n.get("id")), []).append(n)
@@ -2550,6 +4676,7 @@ def render_data_quality(payload):
         traced = trc_raw(f'<b>{head}</b>',
                          f'{len(members)} cases, each listed below.', [], steps)
         out.append(f'    <li>{traced} &mdash; {body}</li>')
+    out.extend(statements)
     out.extend(_unhoused_gaps(payload))
     return "\n".join(out)
 
@@ -2574,10 +4701,15 @@ def _unhoused_gaps(payload):
     out = []
     for rec in payload.get("absent") or []:
         kind = str(rec.get("kind") or "")
-        if kind in _GAPS_SHOWN_ELSEWHERE or rec.get("id") in shown:
+        if _no_floor(rec):
+            out.append(f'    <li><b>Cash floor</b> &mdash; {esc(NO_FLOOR_WORDS)}</li>')
+            continue
+        if kind in _GAPS_SHOWN_ELSEWHERE or kind in RETIRED_GAP_KINDS or rec.get("id") in shown:
             continue
         what = str(rec.get("what") or "").strip()
-        why = str(rec.get("reason") or "").strip()
+        why = _plain_words(str(rec.get("reason") or "").strip())
+        if GAP_ACTIONS.get(kind) and GAP_ACTIONS[kind] not in why:
+            why = why.rstrip(". ") + ". " + GAP_ACTIONS[kind]
         if not what and not why:
             continue
         lead = what or "This run could not cover everything"
@@ -2599,31 +4731,6 @@ _GAPS_SHOWN_ELSEWHERE = {
 }
 
 
-FOOTER_GROUP_WORDS = {
-    "loan_documentation": "the executed loan documents",
-    "underwriting": "the underwriting memo",
-    "monthly_reporting": "the monthly reporting packages with the compliance "
-                         "certificate",
-    "budget": "the pinned budget",
-    "borrower_submissions": "every file in the borrower's submission folders",
-}
-
-
-def render_footer_sources(payload):
-    """Which kinds of file this deal's memo rests on, in one clause."""
-    docs = payload["sections"]["files_registry"].get("documents") or []
-    present = {d.get("group") for d in docs}
-    words = dict(FOOTER_GROUP_WORDS)
-    if not any(str(d.get("id")) == "monthly_reporting.compliance_certificate"
-               for d in docs):
-        words["monthly_reporting"] = "the monthly reporting packages"
-    said = [words[g] for g, _w in FILE_GROUP_WORDS
-            if g in present and g in words]
-    if not said:
-        return "the files this borrower's monitoring folder carries"
-    if len(said) == 1:
-        return said[0]
-    return ", ".join(said[:-1]) + " and " + said[-1]
 
 
 # ============================================================ the prose plumbing
@@ -2631,12 +4738,11 @@ def keyed_ids(payload):
     """Which ids each keyed box is expected to carry on THIS run."""
     cov = [str(g.get("id")) for g in
            (payload["sections"]["covenant_detail"].get("grid") or [])]
-    caps = [str(r.get("id")) for r in
-            (payload["sections"]["deal_capstructure"].get("rows") or [])]
+    caps = []   # retired: the capital structure card has no Notes column
     docs = [str(d.get("id")) for d in registry_rows(payload)
             if d.get('group') != 'borrower_submissions']
-    return {"COVENANT_DELTAS": cov, "CAPSTRUCTURE_NOTES": caps,
-            "DOCUMENT_NOTES": docs}
+    return {"COVENANT_DELTAS": cov, "COVENANT_DELTA_DETAILS": cov,
+            "CAPSTRUCTURE_NOTES": caps, "DOCUMENT_NOTES": docs}
 
 
 def keyed_cell(keyed, box, row_id, empties):
@@ -2646,6 +4752,17 @@ def keyed_cell(keyed, box, row_id, empties):
         return text
     empties.append(f"{box}[{row_id}]")
     return f'<span class="muted" data-box="{esc(box)}">&mdash;</span>'
+
+
+# Block boxes the template sets as paragraphs: a blank-line break the writer used
+# becomes a new paragraph, so the text never sits loose with hard breaks.
+PARAGRAPH_BOXES = {"AGING_READ"}
+
+
+def _paragraphs(text):
+    parts = [p.strip() for p in re.split(r"(?:\s*<br\s*/?>\s*){2,}|\n\s*\n", text) if p.strip()]
+    return ('  <div class="prose-block small">\n'
+            + "\n".join(f"    <p>{p}</p>" for p in parts) + '\n  </div>')
 
 
 def empty_box(name):
@@ -2675,7 +4792,7 @@ def plugin_version(stated=None):
 def render(payload, prose, template, run_date, version=None):
     """(html, empty box names). Raises RenderError on an input the operator can fix."""
     tokens = manifest_tokens(template)
-    allowed = set(PROSE_TOKENS) | set(KEYED_PROSE)
+    allowed = set(PROSE_TOKENS) | set(KEYED_PROSE) | set(RETIRED_PROSE)
     # Keys opening with "_" are notes riding along in prose.json — the contract
     # block --prose-keys writes, a comment — never boxes, so they render nothing.
     unknown = sorted(k for k in set(prose) - allowed if not k.startswith("_"))
@@ -2691,6 +4808,8 @@ def render(payload, prose, template, run_date, version=None):
         if not isinstance(given, dict):
             raise RenderError(f"prose.json's {box} has to be a set of ids and their "
                               f"sentences, one per row of the table it fills.")
+        given = {rid: text for rid, text in given.items()
+                 if box not in RETIRED_KEYED_BOXES}
         for rid in sorted(given):
             if rid not in expected[box]:
                 bad.append(f"{box}[{rid}]")
@@ -2705,14 +4824,15 @@ def render(payload, prose, template, run_date, version=None):
     strip = render_strip(payload)
     perf = json.loads(json.dumps(payload["sections"]["snapshot_performance"].get("performance_views") or {"views": []}))
     month_refs = perf.pop("month_refs", None)
+    perf_table = HopTable()
     if month_refs is not None:
-        perf["links"] = {"months": {month: hop_list(refs_to_hops([ref], stores))
+        perf["links"] = {"months": {month: perf_table.refs(hop_list(refs_to_hops([ref], stores)))
                                      for month, ref in month_refs.items()}}
     for view in perf.get("views") or []:
         for row in view.get("rows") or []:
             for cell in row.get("cells") or []:
                 if "source_ref" in cell:
-                    cell["trace_hops"] = hop_list(refs_to_hops(cell.pop("source_ref"), stores))
+                    cell["trace_hops"] = perf_table.refs(hop_list(refs_to_hops(cell.pop("source_ref"), stores)))
     values = {
         "TITLE": render_title(payload),
         "H1_BORROWER": render_h1(payload),
@@ -2726,32 +4846,41 @@ def render(payload, prose, template, run_date, version=None):
         "PERF_DATA": json.dumps(perf, sort_keys=True).replace("<", "\\u003c"),
         "SNAP_COLLATERAL_TEASER": _collateral_teaser(payload),
         "SNAP_COLLATERAL": render_collateral(payload),
-        "COLLATERAL_BASIS": basis_note("collateral", esc(reader_prose(
-            ((payload["sections"]["snapshot_collateral"].get("collateral") or {}).get("security_summary"))))),
+        "COLLATERAL_BASIS": render_collateral_basis(payload),
+        "SNAP_KPIS": render_snapshot_kpis(payload),
         "TREND_TITLE": render_trend_title(payload),
         "TREND_RANGE": render_trend_range(payload),
         "TREND_DATA": render_trend_data(payload),
         "TREND_CAPTION": render_trend_caption(payload),
         "TREND_LEAD": render_trend_lead(payload),
         "TREND_EVENTS": render_trend_events(payload),
-        "DEAL_COMPANY_FACTS": render_company_facts(payload),
+        "DEAL_COMPANY_REVENUE": render_company_revenue(payload),
+        "DEAL_COMPANY_CONCENTRATION": render_company_concentration(payload),
+        "DEAL_COMPANY_END_MARKETS": render_company_end_markets(payload),
+        "DEAL_COMPANY_OWNERSHIP": render_company_ownership(payload),
+        "DEAL_COMPANY_MANAGEMENT": render_company_management(payload),
         "DEAL_TERMS": render_deal_terms(payload, stores),
-        "DEAL_TRANSACTION_GAPS": render_transaction_gaps(payload),
         "DEAL_TRANSACTION_SOURCES": render_transaction_sources(payload, stores),
-        "DEAL_SECURITY_ASOF": render_security_asof(payload),
-        "DEAL_SECURITY_TABLE": render_security_table(payload, stores),
+        "DEAL_SECURITY_FACTS": render_security_facts(payload, stores),
+        "DEAL_SECURITY_SOURCES": render_security_sources(payload, stores),
         "DEAL_CAPSTRUCTURE": render_capstructure(payload, stores, keyed, empties),
+        "DEAL_CAP_BASIS": render_cap_basis(payload),
+        "DEAL_CAP_SPONSOR": render_cap_sponsor(payload),
+        "DEAL_CAP_SECURITY": render_cap_security(payload),
         "COVENANT_PREAMBLE": (esc((payload["sections"]["covenant_detail"].get("preamble") or {}).get("rule_plain"))
                               if (payload["sections"]["covenant_detail"].get("preamble") or {}).get("either_or") else ""),
         "COVENANT_BASIS": basis_note("covenant", render_preamble(payload, stores)),
-        "STRESS_BASIS": basis_note("stress", "What a forward read has to agree with: where the agreement's own schedule goes next, the room the tightest test has today, and the move that lands each test on its threshold. Open any figure for its arithmetic."
+        "STRESS_BASIS": basis_note("stress", "What a forward read has to agree with: where the agreement's own schedule goes next, and the move that lands each test on its threshold. Open any figure for its arithmetic."
                                    if any((payload["sections"]["covenant_detail"].get("stress_inputs") or {}).get(k)
-                                          for k in ("schedule_steps", "headroom_now", "breakevens")) else ""),
+                                          for k in ("schedule_steps", "breakevens")) else ""),
         "COVENANT_GRID": render_covenant_grid(payload, stores, keyed, empties),
         "STRESS_FACTS": render_stress_facts(payload, stores),
         "COVENANT_HISTORY": render_covenant_history(payload),
         "COVENANT_FAROUT": render_farout(payload, stores),
         "IS_BASIS": _basis_line(payload, "income_review", "flow"),
+        "IS_SOURCES": _statement_sources(payload, "income_review"),
+        "CF_SOURCES": _statement_sources(payload, "cashflow_review"),
+        "BS_SOURCES": _statement_sources(payload, "balance_review"),
         "IS_TABLE": render_table(payload, "income_review", "Income statement"),
         # The heading only claims revenue quality when the block is on the page.
         "IS_RQ_SUFFIX": (' <span class="small muted" style="font-weight:400">'
@@ -2767,7 +4896,6 @@ def render(payload, prose, template, run_date, version=None):
         "AGING": render_aging(payload, stores),
         "FILES_REGISTRY": render_files_registry(payload, keyed, empties),
         "DATA_QUALITY": render_data_quality(payload),
-        "FOOTER_SOURCES": render_footer_sources(payload),
     }
     # The summary card is the page the deal team reads first, so its five blocks
     # are held to their format here rather than discovered broken on the page:
@@ -2792,7 +4920,8 @@ def render(payload, prose, template, run_date, version=None):
     for t in PROSE_TOKENS:
         written = str(prose.get(t) or "").strip()
         if written:
-            values[t] = prose[t]
+            values[t] = (_paragraphs(written) if BOX_CONTEXT.get(t) == "block"
+                         and t in PARAGRAPH_BOXES else prose[t])
             continue
         # Two boxes annotate a block that only exists when its module ran, and one
         # is a list of questions a month may not have: those render nothing rather
@@ -2812,7 +4941,53 @@ def render(payload, prose, template, run_date, version=None):
             "the template declares " + ", ".join(missing) + " and the renderer has "
             "nothing to put there. Either the manifest gained an entry or the payload "
             "lost a key.")
-    return TOKEN.sub(lambda m: values[m.group(1)], template), empties
+    return share_hops(TOKEN.sub(lambda m: values[m.group(1)], template), perf_table), empties
+
+
+# A memo's trace boxes cite the same few files thousands of times. Each distinct
+# source line is written once, in the #hop-table island, and every box's
+# `data-hops` (and each performance cell's `trace_hops`) lists the lines it uses by
+# their place in that table. The box reads them back unchanged.
+_HOPS_ATTR = re.compile(r"data-hops='([^']*)'")
+
+
+class HopTable:
+    def __init__(self):
+        self.rows, self.index = [], {}
+
+    def ref(self, hop):
+        if not isinstance(hop, dict):
+            return hop
+        # The box prints a file line from its short name, cells and hover name; the
+        # whole sentence is only read where a line has no short name.
+        row = {k: v for k, v in hop.items() if not (k == "t" and "n" in hop)}
+        if row.get("months"):
+            row["months"] = [{k: v for k, v in m.items()} for m in row["months"]]
+        key = json.dumps(row, sort_keys=True)
+        if key not in self.index:
+            self.index[key] = len(self.rows)
+            self.rows.append(row)
+        return self.index[key]
+
+    def refs(self, hops):
+        return [self.ref(h) for h in hops or []]
+
+
+def share_hops(page, table):
+    """Replace each inline hop list by its references into one table per memo."""
+    def swap(m):
+        try:
+            hops = json.loads(html.unescape(m.group(1)))
+        except ValueError:
+            return m.group(0)
+        if not isinstance(hops, list) or not hops:
+            return m.group(0)
+        return "data-hops='" + json.dumps(table.refs(hops), separators=(",", ":")) + "'"
+    page = _HOPS_ATTR.sub(swap, page)
+    island = ('<script type="application/json" id="hop-table">'
+              + json.dumps(table.rows, sort_keys=True, separators=(",", ":")).replace("<", "\\u003c")
+              + "</script>")
+    return page.replace("<body>", "<body>\n" + island, 1)
 
 
 def prose_contract(payload, template_path):
@@ -2844,9 +5019,14 @@ def prose_contract(payload, template_path):
                                "figure and ours differ — the component that carries "
                                "the gap, named. Our reconstruction governs; do not "
                                "write that the borrower's basis governs, whichever "
-                               "way the gap runs",
-            "CAPSTRUCTURE_NOTES": "per row id: the instrument's pricing or terms "
-                                  "in one clause",
+                               "way the gap runs. Name the kind of gap first: "
+                               "\"Rounding only\", \"No gap\", \"Definitional\" or "
+                               "\"Unreconciled\", and put no figure in it",
+            "COVENANT_DELTA_DETAILS": "per covenant id, optional: the full explanation "
+                                      "behind the clause, which opens from its (i); "
+                                      "leave a covenant out when the clause says it all",
+            "CAPSTRUCTURE_NOTES": "retired: the capital structure card has no Notes "
+                                  "column; leave this box empty",
             "DOCUMENT_NOTES": "per document id: what the document is and what it "
                               "settles, one sentence"},
         "summary_blocks": {
@@ -2886,6 +5066,14 @@ def prose_contract(payload, template_path):
                         "block with the same syntax as a beat — there is no "
                         "separate red-flags list, and a fired concern must not "
                         "be left out of its block"},
+        "flags": "each item ends with a borrower ask or an open question; a status "
+                 "with nothing to ask belongs in its home block, not here. Order the "
+                 "items covenant-touching first, then missing required deliverables, "
+                 "then the rest; within each, dollar-valued items largest first",
+        "data_quality_notes": "each <li> opens with a short bold heading "
+                              "(<b>Heading</b> &mdash; ) and, where there is a fix, ends "
+                              "with who does what in one clause. The run's own notes print "
+                              "above yours: do not repeat them",
         "deep_links": 'a reference to another section is written '
                       '<a class="jumpname" href="#sec-covenant">Covenant detail '
                       '<span class="arw">&#8599;</span></a> — same markup, any '

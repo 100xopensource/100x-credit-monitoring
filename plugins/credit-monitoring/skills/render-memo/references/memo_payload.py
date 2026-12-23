@@ -87,6 +87,7 @@ import period_windows  # noqa: E402
 import performance_views  # noqa: E402
 import statement_lines  # noqa: E402
 import statement_values  # noqa: E402
+import detail_shares  # noqa: E402
 
 SCHEMA = "credit-monitor-memo-payload/v1"
 
@@ -157,9 +158,9 @@ SECTION_SEEDS = {
     "trend_chart": {"months": [], "series": {}, "notes": {},
                     "basis_break_index": None, "quarters": []},
     "deal_company": {"one_liner": None, "facts": [], "source_ref": None},
-    "deal_terms": {"rows": [], "covenant_summary_row": None},
-    "deal_transaction": {"elements": {}, "gaps": [], "sources": []},
-    "deal_security": {"as_of": None, "columns": [], "rows": []},
+    "deal_terms": {"rows": [], "card": None, "covenant_summary_row": None},
+    "deal_transaction": {"elements": {}, "sources": []},
+    "deal_security": {"as_of": None, "holder": None, "sources": [], "columns": [], "rows": []},
     "deal_capstructure": {"rows": [], "funded_debt": None},
     "covenant_detail": {"preamble": None, "grid": [], "history": [],
                         "far_out": [], "stress_inputs": None},
@@ -288,6 +289,193 @@ def flatten_value(v):
     if isinstance(v, bool):
         return "yes" if v else "no"
     return str(v).strip() or None
+
+
+# Words the deal record keeps for its next editor, not for the memo's reader: a
+# "-- flagged draft" marker, and a "(see sponsor_status note)" pointer to another
+# field of the record by its field name.
+_DRAFT_MARK = re.compile(r"\s*(?:--|—|–)\s*flagged draft\b")
+_PAREN = re.compile(r"\s*\(([^()]*)\)")
+# A pointer to another field in a shape the record writes: "see sponsor_status
+# note", "see covenants above". Any other "see" is the company's own words.
+_SEE_POINTER = re.compile(r"\s*(?:--|—|–|;|,)?\s*\bsee\s+(?:the\s+)?[\w.\- ]+?\s+"
+                          r"(?:note|above|below)\.?\s*$", re.I)
+_CITED = re.compile(r"^per\s+(.+)$", re.I)
+_FILE_NAME = re.compile(r"\.(?:xlsx|xlsm|xls|csv|pdf|docx?|pptx?)$", re.I)
+# Record keys made of words a reader knows as abbreviations.
+_LABEL_WORDS = {"dso": "DSO", "dpo": "DPO", "dio": "DIO", "ebitda": "EBITDA",
+                "ceo": "CEO", "cfo": "CFO", "coo": "COO", "cto": "CTO",
+                "arr": "ARR", "mrr": "MRR", "kpi": "KPI", "kpis": "KPIs",
+                "ic": "IC", "llc": "LLC", "ytd": "YTD", "ltm": "LTM",
+                "usd": "USD", "us": "US", "pe": "PE"}
+
+
+# Record fields whose name, read as a label, would leave a reader asking what it
+# means. Every other field reads as its name.
+READER_LABELS = {
+    "how_they_make_money": "Revenue stream",
+    "reported_in_package": "In the borrower's monthly financial reporting",
+}
+
+
+def _label_of(key):
+    """A record key as a label: recurring_vs_transactional -> Recurring vs
+    transactional, dso_days -> DSO days, or the plain label READER_LABELS gives it."""
+    if str(key) in READER_LABELS:
+        return READER_LABELS[str(key)]
+    words = [_LABEL_WORDS.get(w.lower(), w) for w in str(key).replace("_", " ").split()]
+    label = " ".join(words)
+    return label[:1].upper() + label[1:]
+
+
+def record_documents(profile):
+    """The documents a business profile names as its sources, lowercased, so a
+    "(per <document>)" in its text can be told from "(per hour)".
+
+    Setup often writes several sources in one string, each with its folder and a
+    note on what it gave: "Executed Information Certificate; Nemeris Field
+    Systems/Company_Overview.pdf (service lines)". Each is a document on its
+    own, by its name and by its file name."""
+    out = set()
+
+    def add(text):
+        for part in str(text).split(";"):
+            name = _doc_name(re.sub(r"\s*\([^()]*\)\s*$", "", part))
+            if name:
+                out.add(name.lower())
+                out.add(name.rsplit("/", 1)[-1].lower())
+
+    def walk(v):
+        if isinstance(v, dict):
+            for k, x in v.items():
+                if str(k).lower() in ("source", "sources", "document") and x:
+                    for name in (x if isinstance(x, (list, tuple)) else [x]):
+                        if isinstance(name, str):
+                            add(name)
+                else:
+                    walk(x)
+        elif isinstance(v, (list, tuple)):
+            for x in v:
+                walk(x)
+
+    walk(profile)
+    return out
+
+
+def _doc_name(text):
+    return re.sub(r"^the\s+", "", str(text).strip(), flags=re.I).strip(" .")
+
+
+def _named_parts(d):
+    """(key, value) for each part of a record dict, notes and filing details left out."""
+    return [(k, x) for k, x in d.items()
+            if not str(k).startswith("_")
+            and str(k).lower() not in RECORD_BOOKKEEPING
+            and flatten_value(x)]
+
+
+def reader_text(text, cited, docs=()):
+    """One line of deal-record text with the record's own editing marks taken out.
+
+    A "(per <document>)" citation is moved to `cited`, so the card names its
+    sources once rather than on every line. It is a document when it is a file
+    name or one of `docs`, the record's own sources; "(per hour)" or "(per
+    annum)" is a unit and stays. "(per A and B)" cites both when either is a
+    document. Commentary after the document ("(per x.xlsx,
+    which ties to revenue)") stays too, and the document is still cited. A "(see
+    <field> note|above|below)" pointer and a "flagged draft" marker are dropped:
+    neither is about the company. Everything else the record says stays, word
+    for word.
+    """
+    s = _DRAFT_MARK.sub("", str(text or ""))
+    known = {_doc_name(d).lower() for d in docs}
+
+    def paren(m):
+        inner = m.group(1).strip()
+        source = _CITED.match(inner)
+        if source:
+            doc, _, rest = source.group(1).partition(",")
+            def is_doc(n):
+                return bool(_FILE_NAME.search(n) or n.lower() in known)
+            names = [_doc_name(doc)]
+            if not is_doc(names[0]):
+                # "A and B": two documents, unless the whole is one ("Sources & Uses").
+                names = [_doc_name(x) for x in re.split(r"\s+(?:and|&)\s+", doc) if x.strip()]
+            if not any(is_doc(n) for n in names):
+                return m.group(0)
+            for name in names:
+                if name not in cited:
+                    cited.append(name)
+            return m.group(0) if rest.strip() else ""
+        kept = _SEE_POINTER.sub("", inner).strip()
+        if kept != inner:
+            return f" ({kept})" if kept else ""
+        return m.group(0)
+
+    s = _PAREN.sub(paren, s)
+    s = re.sub(r"\s+([.,;:])", r"\1", re.sub(r"\s+", " ", s)).strip()
+    s = re.sub(r"([.;,:])[.;,]+", r"\1", s)
+    return s or None
+
+
+def record_lines(v, cited, docs=()):
+    """A deal-record value as the lines a reader meets, its structure kept.
+
+    A dict gives one labelled line per part ("How they make money: ..."). A list
+    gives one line per item; an item with named parts leads with its first part
+    -- "Name, Role" for a person, "Channel: share" for anything else -- and its
+    remaining parts follow as notes under it. Each entry is
+    {"label", "text", "notes", "items"}, with only the keys it uses.
+    """
+    if isinstance(v, dict):
+        out = []
+        for k, x in _named_parts(v):
+            if isinstance(x, (dict, list, tuple)):
+                items = record_lines(x, cited, docs)
+                if items:
+                    out.append({"label": _label_of(k), "items": items})
+            else:
+                text = reader_text(flatten_value(x), cited, docs)
+                if text:
+                    out.append({"label": _label_of(k), "text": text})
+        return out
+    if isinstance(v, (list, tuple)):
+        out = []
+        for item in v:
+            if isinstance(item, dict):
+                entry = _record_item(item, cited, docs)
+            elif isinstance(item, (list, tuple)):
+                out.extend(record_lines(item, cited, docs))
+                continue
+            else:
+                text = reader_text(flatten_value(item), cited, docs)
+                entry = {"text": text} if text else None
+            if entry:
+                out.append(entry)
+        return out
+    text = reader_text(flatten_value(v), cited, docs)
+    return [{"text": text}] if text else []
+
+
+def _record_item(item, cited, docs=()):
+    """One list item with named parts: its lead line, and the rest as notes."""
+    parts = [(k, reader_text(flatten_value(x), cited, docs)) for k, x in _named_parts(item)]
+    parts = [(k, x) for k, x in parts if x]
+    if not parts:
+        return None
+    role = next((x for k, x in parts[1:] if str(k).lower() == "role"), None)
+    rest = [(k, x) for k, x in parts[1:] if str(k).lower() != "role"]
+    lead = parts[0][1]
+    if role:
+        lead = f"{lead}, {role}"
+    elif rest:
+        lead = f"{lead}: {rest.pop(0)[1]}"
+    notes = [x if str(k).lower() in ("note", "notes") else f"{_label_of(k)}: {x}"
+             for k, x in rest]
+    entry = {"text": lead}
+    if notes:
+        entry["notes"] = notes
+    return entry
 
 
 def first_value(d, *keys):
@@ -1044,20 +1232,8 @@ def liquidity_block(liq, figs):
              "figure_id": have.get(key, {}).get("id")}
             for key, label, unit in LIQUIDITY_FIELDS
             if liq.get(key) is not None]
-    # No floor is a fact about the deal, not a figure that failed: the agreement
-    # sets no minimum cash and the setup pins none. Say so on the rows a reader
-    # would otherwise find missing, instead of leaving the block silent.
-    if liq.get("cash_floor") is None and rows:
-        words = "Floor unresolved"
-        have_ids = {r["id"] for r in rows}
-        for key, label, unit in LIQUIDITY_FIELDS:
-            if key == "cash_floor" or (key.startswith("months_to_floor")
-                                       and liq.get(key.replace("months_to_floor", "burn")
-                                                   .replace("burn_3m", "burn_3m_avg")) is not None):
-                if _slug(key) not in have_ids:
-                    rows.append({"id": _slug(key), "field": key, "label": label,
-                                 "unit": unit, "value": None, "figure_id": None,
-                                 "words": words})
+    # With no floor for the month the block prints the figures it has, and Data
+    # quality says once that runway is not measured (_runway_gaps).
     if not rows:
         return None
     return {"rows": rows, "calc": liq.get("calc"),
@@ -1074,8 +1250,12 @@ def _runway_gaps(liq):
     """
     out = []
     if liq.get("cash_floor") is None:
-        return [{'kind': 'runway_not_measured', 'section': 'balance_review',
-                 'what': 'Cash floor', 'reason': 'No usable floor was resolved; verify the covenant specification and setup.'}]
+        # No floor covers more than no covenant: a covenant not yet in force, a gap
+        # step, or an unreadable threshold read the same way, so say only that.
+        return [{'kind': 'cash_floor_absent', 'section': 'balance_review',
+                 'what': 'Cash floor',
+                 'reason': ('No cash floor is in force or could be read for this '
+                            'month, so months to a floor are not worked out.')}]
     for burn, months, said in (("burn_1m", "months_to_floor_1m", "last month's burn"),
                                ("burn_3m_avg", "months_to_floor_3m",
                                 "the three-month burn")):
@@ -1216,7 +1396,8 @@ def trend_notes(unit, break_label, quarters=None):
 
     Money on this chart is dollars whatever the borrower's statements are kept
     in, so the dollar view says which -- a reader who knows the package is in
-    thousands needs to be told the chart is not. The margin view carries no unit
+    thousands needs to be told the chart is not. On the drawn chart the axis
+    says it ("$15.0M"), so the note under it ("chart") keeps only the basis break. The margin view carries no unit
     at all. Both name the basis break when the window spans one, because that is
     the one place on the chart where two adjacent months are not comparable.
     Both also say what the quarter-end callouts hold, and which arithmetic made
@@ -1246,11 +1427,11 @@ def trend_notes(unit, break_label, quarters=None):
                          "that line together.")
             abs_note += straddles
             pct_note += straddles
-    chart = ("Net revenue and EBITDA in US dollars, read from the monthly financial statements"
-             + (f", which are kept in {unit.plain}." if scaled else ".")
-             + (f" The dashed line at {break_label} marks a change in how the borrower "
-                "reports these figures: months either side of it are not directly comparable."
-                if break_label else ""))
+    # The axis carries the unit ("$15.0M") and the Sources line names the file, so the note
+    # under the chart says only what neither does: a break in how the borrower reports.
+    chart = (f"The dashed line at {break_label} marks a change in how the borrower "
+             "reports these figures: months either side of it are not directly comparable."
+             if break_label else "")
     return {"abs": abs_note, "pct": pct_note, "chart": chart}
 
 
@@ -3245,6 +3426,25 @@ def performance_trace_refs(perf, model, cfg, plans=None):
                 cell["source_ref"] = refs
 
 
+def _statement_method(sheet, share):
+    """A statement row's method, said once on the row: the borrower's own figure,
+    with its sign as the statement gives it."""
+    return (f"The share the borrower states on its {sheet.lower()}." if share
+            else f"As the borrower reported it on its {sheet.lower()}.")
+
+
+def _ratio_words(model, inputs):
+    """A share our model works out from two statement rows, said as the division
+    it is: the rows by the names the table prints them under, and where the
+    borrower reports them. A share with no such pair is the borrower's own."""
+    names = [finance_label(plain_row_label(label)) for _sheet, _row, label in inputs]
+    sheets = list(dict.fromkeys(sheet.lower() for sheet, _row, _label in inputs))
+    said = f"{names[0]} \u00f7 {names[1]}"
+    if any(_row_is_share(model, sheet, row) for sheet, row, _label in inputs):
+        return f"{said}, both from its {' and '.join(sheets)}."
+    return said
+
+
 def statement_tables(model, period, months_back=None, unit=None, cfg=None, archive=None, spec=None):
     """Statement-only fiscal display; values/signs and original row refs stay intact.
 
@@ -3285,7 +3485,7 @@ def statement_tables(model, period, months_back=None, unit=None, cfg=None, archi
                 opening = sheet == 'Cash Flow Statement' and (low.startswith(('cash at the beginning', 'cash, beginning')) or low == 'beginning cash')
                 kind = 'closing' if closing else 'opening' if opening else 'flow' if is_flow else 'stock'
                 row = {'label': orig, 'row': row_no, 'sheet': sheet, 'unit': 'pct' if share else 'usd',
-                       'kind': kind, 'cells': cells, 'method': 'As reported on the model; supplied signs are unchanged.',
+                       'kind': kind, 'cells': cells, 'method': _statement_method(sheet, share),
                        'trace_refs': {}, 'fold_signs': {}, 'unavailable': {}, 'ytd_is_closing_balance': closing}
                 row['ambiguous'] = any(ml.norm_label(name) == ml.norm_label(orig)
                     for name in getattr(model, 'duplicate_labels', {}).get(sheet, []))
@@ -3301,7 +3501,11 @@ def statement_tables(model, period, months_back=None, unit=None, cfg=None, archi
                         column = model.layout[sheet]['first_data_col'] + model.months.index(month)
                         ratio_inputs[month] = statement_values.plain_ratio(
                             formula_book[sheet].cell(row_no, column).value, sheet, column, model)
-                    row['input_rows'] = [source[1] for source in (ratio_inputs.get(shown[-1]) or [loc])]
+                    pair = ratio_inputs.get(shown[-1])
+                    row['input_rows'] = [source[1] for source in (pair or [loc])]
+                    if pair and len(pair) == 2:
+                        # Our model divides two rows: the row says so, naming them.
+                        row['method'] = _ratio_words(model, pair)
                     row['sub'] = True
                     if not row['label'].rstrip().endswith('%'):
                         row['label'] += ' %'
@@ -3326,8 +3530,14 @@ def statement_tables(model, period, months_back=None, unit=None, cfg=None, archi
                         row[key] = value
                         if value is None:
                             row['unavailable'][statement_values.trace_key(key)] = 'Unsupported or inconsistent ratio expression/operand identity, missing input, zero denominator, or cached ratio mismatch in this period.'
-                        else:
-                            row['method'] += f' {key}: {inputs[0][2]} over {inputs[1][2]}, ratio of supporting totals.'
+                        elif inputs != (ratio_inputs.get(shown[-1]) or [loc]):
+                            # A total column divides other rows than the months do:
+                            # said once, under the column's own heading. A column
+                            # that divides the same rows adds nothing to the row.
+                            heading = next(col['label'] for col in totals if col['id'] == key)
+                            num, den = (finance_label(plain_row_label(source[2])) for source in inputs)
+                            row['method'] += (f" {heading} column: the column's total {num} "
+                                              f"divided by its total {den}.")
                     else:
                         values = reader.money(loc, selected)
                         got = [v for v in values if v is not None]
@@ -3343,7 +3553,7 @@ def statement_tables(model, period, months_back=None, unit=None, cfg=None, archi
                     and row['unit'] == other['unit'] and row['cells'] == other['cells']
                     and any(value is not None for value in row['cells'])), None)
                 if alias:
-                    alias['method'] += ' The model also states this explicit tie-out as "' + row['label'] + '".'
+                    alias['method'] += ' The statement also gives this figure as "' + row['label'] + '".'
                 else:
                     body.append(row)
             table['rows'] = _display_labels(body)
@@ -3682,7 +3892,10 @@ def build_collateral(cfg, model, period, funded_debt, absent, unit=None):
         if missing:
             unresolved.append(f'{label} ({", ".join(chr(34) + m + chr(34) for m in missing)})')
         priced.append({"label": label, "tier": tier,
-                       "model_rows": rows, "value": v, "source_ref": refs,
+                       "model_rows": rows,
+                       # Optional, from the map: true or false says whether this is the
+                       # cash the Overview gives its own tile (see render_snapshot_kpis).
+                       "cash": c.get("cash") if isinstance(c.get("cash"), bool) else None, "value": v, "source_ref": refs,
                        "prior_month": prior, "prior_year": year,
                        "mom_ref": (refs or []) + (prior_refs or []),
                        "yoy_ref": (refs or []) + (year_refs or []),
@@ -3803,6 +4016,9 @@ def build_collateral(cfg, model, period, funded_debt, absent, unit=None):
     return {
         "lien_type": cm.get("lien_type"),
         "security_summary": cm.get("security_summary"),
+        # Optional: the lien in parts, for the facts list behind the Collateral (i).
+        "security_facts": cm.get("security_facts"),
+        "security_sources": cm.get("security_sources"),
         "pledged_components": priced,
         "pledged_total": total,
         "coverage_cuts": cuts,
@@ -4000,6 +4216,13 @@ def collateral_figures(col):
 # every borrower.
 NOT_ON_FILE = "not on file in the deal file"
 
+# A Key terms row is in one of three states: a stated value; "None", which an
+# executed document must say; or these words, when no document on file states
+# the term. NOT_ON_FILE above is not a state of the deal: the deal record has
+# not recorded the term yet, and re-running setup fills it.
+NOT_STATED = "not stated in the documents on file"
+_NONE_WORDS = re.compile(r"^\s*(none|nil|n/a)\b", re.I)
+
 # Key terms, in the order the card prints them. Each row: its id, the label the
 # reader sees, and the deal-record field names that state it -- several, because
 # the same fact is spelled differently across the deals. `facility` is composed
@@ -4027,7 +4250,7 @@ TERM_ROWS = [
 ]
 
 # The five elements the transaction paragraph is built from, in the fixed house
-# order, and where the deal record states each.
+# order, and the facility fields that commonly state each (a hint, not a test).
 TRANSACTION_ELEMENTS = [
     ("facility_structure", "the facility and how it is structured",
      ("instrument", "facility_structure", "structure")),
@@ -4047,12 +4270,13 @@ SECURITY_COLUMNS = [
     "Fair value", "Enterprise value", "Loan-to-EV",
 ]
 
-# The six company facts, three to a column, and where each is stated.
+# The company facts the card prints, in order, and where each is stated. The
+# record's operating KPIs and headcount stay in the deal record for the monthly
+# reading; the card does not print them.
 COMPANY_FACTS = [
     ("ownership", "left", "Ownership", ("ownership",)),
     ("business_model", "left", "Business model", ("revenue_model",)),
     ("management", "left", "Management", ("management",)),
-    ("scale", "right", "Scale", ("key_operating_kpis", "headcount")),
     ("customers", "right", "Customers", ("customers",)),
     ("end_markets", "right", "End markets", ("end_markets",)),
 ]
@@ -4137,22 +4361,489 @@ def doc_ref(path, stores, name=None, dated=None):
             "path_in_store": in_store, "url": url}
 
 
-def build_deal_company(dc, cfg, stores, absent):
-    """What the company does, and the six facts the card states beside it.
+# Column headings for a deal-record list printed as a table: the reader's word for
+# each part, never the record's field name. A part not listed reads as its name.
+TABLE_LABELS = {
+    "name": "Name", "role": "Role", "note": "Note", "notes": "Note",
+    "kpi": "KPI", "drives": "Drives", "reported_in_package": "In the monthly reporting",
+    "channel": "Channel", "mix": "Mix", "economics": "Economics",
+    "market": "Segment", "exposure": "Exposure", "demand_drivers": "Demand drivers",
+}
 
-    Six fixed rows in two columns of three, so the card reads the same on every
-    borrower and a fact the deal record does not carry is visibly absent rather
-    than silently dropped -- an empty column would read as a company with no end
-    markets rather than a file with no answer.
+# Parts of a record list item that state its share as setup estimated it. Once the
+# run has worked the share out from the month's own file, the estimate is left off.
+SHARE_PARTS = ("mix", "share", "exposure")
+
+
+def _column_label(key):
+    return TABLE_LABELS.get(str(key).lower()) or _label_of(key)
+
+
+def _item_list(v):
+    """A record list whose items all have named parts, or None."""
+    if isinstance(v, (list, tuple)) and v and all(isinstance(i, dict) for i in v):
+        return list(v)
+    return None
+
+
+def record_table(items, cited, skip=(), docs=()):
+    """A record list whose items share their parts, as a table: one column per part,
+    in the order the record first uses them, one row per item. A part that is itself
+    a list (an end market's customers) is not a column. Returns {"columns", "keys",
+    "rows"} or None."""
+    items = _item_list(items)
+    if not items:
+        return None
+    keys = []
+    for item in items:
+        for k, x in _named_parts(item):
+            if k not in keys and k not in skip and not isinstance(x, (list, tuple, dict)):
+                keys.append(k)
+    if not keys:
+        return None
+    rows = []
+    for item in items:
+        cells = [reader_text(flatten_value(item.get(k)), cited, docs) if item.get(k) not in
+                 (None, "", [], {}) else None for k in keys]
+        if any(cells):
+            rows.append(cells)
+    return {"columns": [_column_label(k) for k in keys], "keys": keys, "rows": rows} \
+        if rows else None
+
+
+def _item_name(item, keys):
+    for k in keys:
+        if item.get(k):
+            return " ".join(str(item[k]).split())
+    return None
+
+
+def _item_notes(item, cited, skip, docs=()):
+    """An item's other parts as labelled notes: "Demand drivers: ...". """
+    notes = []
+    for k, x in _named_parts(item):
+        if k in skip or isinstance(x, (list, tuple, dict)):
+            continue
+        text = reader_text(flatten_value(x), cited, docs)
+        if text:
+            notes.append(f"{_column_label(k)}: {text}")
+    return notes
+
+
+def _share_figure(value, calc, hops, unit="%"):
+    """A figure the share tables print: the trace box reads `calc` and `hops`."""
+    return {"value": value, "unit": unit, "calc": calc, "hops": hops}
+
+
+def _detail_hop(read, period, stores, cells):
+    ref = doc_ref(read["path"], stores) or {}
+    return {k: v for k, v in (("store", ref.get("store")),
+                              ("path_in_store", ref.get("path_in_store")),
+                              ("sheet", read.get("sheet")),
+                              ("cells", ", ".join(cells) if cells else None),
+                              ("period", period), ("url", ref.get("url")))
+            if v is not None}
+
+
+def _detail_source(read, period, stores):
+    """The month's detail file as a source line names it: "June 2026 AR detail file",
+    its exact file name on hover."""
+    ref = doc_ref(read["path"], stores)
+    if not ref:
+        return None
+    sheet = " ".join(str(read.get("sheet") or "").split())
+    words = [w if w.isupper() else w.lower() for w in sheet.split()]
+    label = f"{_month_words(period)} {' '.join(words) or 'detail'} file"
+    return dict(ref, label=label)
+
+
+def _month_words(period):
+    y, m = str(period).split("-")
+    return f"{calendar.month_name[int(m)]} {y}"
+
+
+def _plural(word):
+    w = str(word or "").strip().lower()
+    if not w:
+        return "lines"
+    if w.endswith(("s", "x", "ch", "sh")):
+        return w + "es"
+    return w[:-1] + "ies" if w.endswith("y") and w[-2:-1] not in "aeiou" else w + "s"
+
+
+def _status_counts(read, period, stores, ok, noun):
+    """"4 on collection plan": how many items carry each status that is not in good
+    standing, each a figure whose box names them and opens the file."""
+    by_status = {}
+    for i in read["items"]:
+        if detail_shares.is_flagged(i.get("status"), ok):
+            by_status.setdefault(i["status"], []).append(i)
+    return [{"text": f"{len(xs)} on {s.lower()}",
+             "figure": _share_figure(
+                 len(xs), f"The {noun} whose status in the file reads {s}: "
+                          + ", ".join(x["name"] for x in xs) + ".",
+                 [_detail_hop(read, period, stores, [c for x in xs for c in x["cells"]])],
+                 unit="count")}
+            for s, xs in by_status.items()]
+
+
+def read_details(cfg, period):
+    """The month's customer-level and line-level detail, read once per run."""
+    if not period:
+        return {}
+    locs = cfg.get("detail_files") or {}
+    out = {}
+    for kind in detail_shares.LOCATOR_KINDS:
+        loc = locs.get(kind) if isinstance(locs.get(kind), dict) else None
+        read = detail_shares.read_month(loc, period, ml.resolve_path, openpyxl)
+        read["locator"] = loc or {}
+        out[kind] = read
+    return out
+
+
+def _not_reported(kind, read, period, measure):
+    return {"kind": kind, "status": "not_reported", "period": period,
+            "month": _month_words(period) if period else None, "measure": measure,
+            "why": read.get("why") if read else "no detail file is set up"}
+
+
+def customer_share_table(read, period, stores):
+    """Customers, largest first, the top ten by name and the rest as one row."""
+    loc = read.get("locator") or {}
+    measure = loc.get("measure") or "receivables"
+    if not read.get("items"):
+        return _not_reported("customers", read, period, measure)
+    items, total, ok = read["items"], read["total"], loc.get("ok_statuses") or []
+    month = _month_words(period)
+    count = len(items)
+    noun = _plural(loc.get("name_column") or "customer")
+
+    def fig(i):
+        return _share_figure(
+            i["share"],
+            f"{i['name']}'s {month} {measure}, ${i['amount']:,.2f}, over the "
+            f"{measure} of all {count} {noun} in the file, ${total:,.2f}.",
+            [_detail_hop(read, period, stores, i["cells"])])
+    rows = []
+    top = detail_shares.TOP_CUSTOMERS
+    # One customer past the top ten prints by name: a row of one is not a group.
+    shown = items if count <= top + 1 else items[:top]
+    for i in shown:
+        rows.append({"type": "item", "name": i["name"], "share": fig(i),
+                     "status": i.get("status"),
+                     "flag": detail_shares.is_flagged(i.get("status"), ok)})
+    rest = items[len(shown):]
+    if rest:
+        statuses = list(dict.fromkeys(i.get("status") for i in rest if i.get("status")))
+        said = None
+        if len(statuses) == 1 and all(i.get("status") for i in rest):
+            said = statuses[0] + (" (both)" if len(rest) == 2 else f" (all {len(rest)})")
+        elif statuses:
+            said = "Mixed"
+        amount = sum(i["amount"] for i in rest)
+        rows.append({"type": "other", "name": f"Other {len(rest)} {noun}",
+                     "members": [i["name"] for i in rest],
+                     "share": _share_figure(
+                         sum(i["share"] for i in rest),
+                         f"The {month} {measure} of the {len(rest)} smallest {noun} "
+                         f"({', '.join(i['name'] for i in rest)}), ${amount:,.2f}, "
+                         f"over the {measure} of all {count} {noun}, ${total:,.2f}.",
+                         [_detail_hop(read, period, stores,
+                                      [c for i in rest for c in i["cells"]])]),
+                     "status": said,
+                     "flag": any(detail_shares.is_flagged(i.get("status"), ok)
+                                 for i in rest)})
+    top5 = None
+    if count > 5:
+        top5 = _share_figure(
+            sum(i["share"] for i in items[:5]),
+            f"The five largest {noun}' {month} {measure} "
+            f"({', '.join(i['name'] for i in items[:5])}), over the {measure} of all "
+            f"{count} {noun}, ${total:,.2f}.",
+            [_detail_hop(read, period, stores, [c for i in items[:5] for c in i["cells"]])])
+    return _computed("customers", read, period, stores, measure, rows, top5=top5,
+                     total_note=_status_counts(read, period, stores, ok, noun),
+                     count=count, noun=noun,
+                     headers=[loc.get("name_column") or "Customer", "Share",
+                              "Account status" if loc.get("status_column") else None])
+
+
+def _total_figures(read, period, stores, measure, noun):
+    month, total = _month_words(period), read["total"]
+    cells = [c for i in read["items"] for c in i["cells"]]
+    hop = _detail_hop(read, period, stores, cells)
+    amount = _share_figure(
+        total, f"The {month} {measure} of the {len(read['items'])} {noun} in the file, "
+               f"added up.", [hop], unit="usd")
+    whole = _share_figure(
+        sum(i["share"] for i in read["items"]),
+        f"The shares of all {len(read['items'])} {noun} add up to the whole, "
+        f"${total:,.2f}.", [hop])
+    return amount, whole
+
+
+def _computed(kind, read, period, stores, measure, rows, top5=None, total_note=None,
+              count=None, headers=None, noun="customers", total_label=None):
+    amount, whole = _total_figures(read, period, stores, measure, noun)
+    notes = []
+    ft = read.get("file_total")
+    if ft is not None and abs(ft - read["total"]) > 1.0:
+        notes.append(f"The {noun} in the file add up to ${read['total']:,.2f}; the file's "
+                     f"own total row reads ${ft:,.2f}. The shares are of the rows.")
+    return {"kind": kind, "status": "computed", "period": period,
+            "month": _month_words(period), "measure": measure,
+            # Every name the month's file holds, once: the gate holds the table to it.
+            "names": [i["name"] for i in read["items"]],
+            "file": _detail_source(read, period, stores),
+            "total": amount, "count": count or len(read["items"]), "noun": noun,
+            "top5": top5, "headers": [h for h in (headers or [])],
+            "rows": rows, "total_row": {"label": total_label or "Total", "share": whole,
+                                        "note": total_note},
+            "notes": notes}
+
+
+def end_market_share_table(segments, read, period, stores, cited, docs=()):
+    """End markets as groups of the customers setup listed under each, with their
+    share of the month's file; customers no segment lists come last."""
+    segments = _item_list(segments) or []
+    loc = (read or {}).get("locator") or {}
+    measure = loc.get("measure") or "receivables"
+    computed = bool(read and read.get("items"))
+    skip = {"customers"} | ({k for k in SHARE_PARTS} if computed else set())
+    name_keys = ("market", "segment", "name", "end_market")
+    if not computed:
+        rows = []
+        for seg in segments:
+            rows.append({"type": "group", "name": _item_name(seg, name_keys) or "Segment",
+                         "share": None,
+                         "notes": _item_notes(seg, cited, skip | set(name_keys), docs)})
+            for c in seg.get("customers") or []:
+                rows.append({"type": "item", "name": " ".join(str(c).split()),
+                             "share": None})
+        out = _not_reported("end_markets", read, period, measure)
+        out["rows"] = rows
+        return out
+    items, total = read["items"], read["total"]
+    month = _month_words(period)
+    count = len(items)
+    noun = _plural(loc.get("name_column") or "customer")
+    groups, rest = detail_shares.segment_groups(items, segments)
+    check = detail_shares.segment_check([i["name"] for i in items], segments)
+
+    def item_fig(i):
+        return _share_figure(
+            i["share"],
+            f"{i['name']}'s {month} {measure}, ${i['amount']:,.2f}, over the {measure} "
+            f"of all {count} {noun} in the file, ${total:,.2f}.",
+            [_detail_hop(read, period, stores, i["cells"])])
+
+    def group_fig(name, members, said):
+        amount = sum(m["amount"] for m in members)
+        return _share_figure(
+            sum(m["share"] for m in members),
+            f"The {month} {measure} of {said} ({', '.join(m['name'] for m in members)}), "
+            f"${amount:,.2f}, over the {measure} of all {count} {noun}, ${total:,.2f}.",
+            [_detail_hop(read, period, stores, [c for m in members for c in m["cells"]])])
+
+    rows = []
+    for g in groups:
+        rows.append({"type": "group", "name": g["name"],
+                     "share": group_fig(g["name"], g["members"],
+                                        f"the {noun} listed under {g['name']}")
+                     if g["members"] else None,
+                     "notes": _item_notes(g["segment"], cited, skip | set(name_keys), docs)})
+        rows.extend({"type": "item", "name": m["name"], "share": item_fig(m)}
+                    for m in g["members"])
+        for missing in check["absent_from_file"].get(g["name"], []):
+            rows.append({"type": "item", "name": " ".join(str(missing).split()),
+                         "share": None, "absent": True})
+    if rest:
+        rows.append({"type": "group", "name": detail_shares.NOT_ASSIGNED, "flag": True,
+                     "tag": "check setup",
+                     "share": group_fig(detail_shares.NOT_ASSIGNED, rest,
+                                        f"the {noun} no segment lists"),
+                     "notes": []})
+        rows.extend({"type": "item", "name": m["name"], "share": item_fig(m), "flag": True}
+                    for m in rest)
+    out = _computed("end_markets", read, period, stores, measure, rows, count=count,
+                    noun=noun, total_label=f"Total · {count} {noun}",
+                    headers=[f"Segment and {noun}", "Share"])
+    out["check"] = {"unassigned": check["unassigned"],
+                    "duplicates": check["duplicates"]}
+    for name, segs in check["duplicates"].items():
+        out["notes"].append(f"{name} is listed under {' and '.join(segs)}; it is counted "
+                            f"once, under {segs[0]}.")
+    return out
+
+
+def revenue_line_share_table(read, period, stores, channels, cited, docs=()):
+    """Revenue by service line or channel, each group with its lines and their share
+    of the month's revenue file. A record channel the file names carries its other
+    parts (its economics) under its row."""
+    loc = (read or {}).get("locator") or {}
+    measure = loc.get("measure") or "revenue"
+    if not (read and read.get("items")):
+        return _not_reported("revenue_lines", read, period, measure)
+    items, total = read["items"], read["total"]
+    month = _month_words(period)
+    noun = _plural(loc.get("name_column") or "line")
+    record = {}
+    for ch in _item_list(channels) or []:
+        name = _item_name(ch, ("channel", "name", "service_line", "segment"))
+        if name:
+            record[" ".join(name.split()).casefold()] = ch
+    matched = set()
+
+    def notes_for(name):
+        ch = record.get(" ".join(str(name).split()).casefold())
+        if not ch:
+            return []
+        matched.add(" ".join(str(name).split()).casefold())
+        return _item_notes(ch, cited, set(SHARE_PARTS) | {"channel", "name",
+                                                          "service_line", "segment"}, docs)
+
+    def fig(name, members):
+        amount = sum(m["amount"] for m in members)
+        return _share_figure(
+            sum(m["share"] for m in members),
+            f"The {month} {measure} of {name}, ${amount:,.2f}, over the {measure} of "
+            f"all {len(items)} {noun} in the file, ${total:,.2f}.",
+            [_detail_hop(read, period, stores, [c for m in members for c in m["cells"]])])
+
+    groups, loose = detail_shares.line_groups(items)
+    rows = []
+    for g in groups:
+        rows.append({"type": "group", "name": g["name"], "share": fig(g["name"], g["members"]),
+                     "amount": round(sum(m["amount"] for m in g["members"]), 2),
+                     "notes": notes_for(g["name"])})
+        rows.extend({"type": "item", "name": m["name"], "share": fig(m["name"], [m]),
+                     "amount": round(m["amount"], 2)}
+                    for m in g["members"])
+    for m in loose:
+        rows.append({"type": "line", "name": m["name"], "share": fig(m["name"], [m]),
+                     "amount": round(m["amount"], 2), "notes": notes_for(m["name"])})
+    # Revenue by line is a share table only: a line's own status is not printed.
+    name_col = loc.get("name_column") or "Line"
+    group_col = loc.get("group_column")
+    headers = [f"{group_col} and {noun}" if groups else name_col, "Share"]
+    out = _computed("revenue_lines", read, period, stores, measure, rows,
+                    headers=headers, noun=noun)
+    out["record_matched"] = sorted(matched)
+    out["record_unmatched"] = [k for k in record if k not in matched]
+    return out
+
+
+def company_layout(fid, raw, details, period, stores, cited, docs=()):
+    """How one Company row lays out: its statements, a table where the record holds a
+    list of like items, and the share table the run worked out, with the statements
+    that come after it. Returns {"before", "table", "share", "after"}."""
+    out = {"before": [], "table": None, "share": None, "after": []}
+    if fid == "end_markets" and _item_list(raw) and period:
+        out["share"] = end_market_share_table(raw, (details or {}).get("customers"),
+                                              period, stores, cited, docs)
+        return out
+    if isinstance(raw, dict):
+        lists = {k: x for k, x in _named_parts(raw) if _item_list(x)}
+        statements = {k: x for k, x in raw.items() if k not in lists}
+        if fid == "business_model":
+            channels = next(iter(lists.values()), None)
+            out["share"] = revenue_line_share_table(
+                (details or {}).get("revenue_lines"), period, stores, channels, cited, docs) \
+                if period else None
+            computed = bool(out["share"] and out["share"]["status"] == "computed")
+            if channels and not (computed and not out["share"]["record_unmatched"]):
+                out["table"] = record_table(channels, cited, docs=docs)
+            if computed:
+                # A list of plain names the table already prints, row for row, is
+                # said once, by the table.
+                named = {" ".join(str(r["name"]).split()).casefold()
+                         for r in out["share"]["rows"]}
+                statements = {k: x for k, x in statements.items()
+                              if not (isinstance(x, list) and x
+                                      and all(isinstance(i, str) for i in x)
+                                      and {" ".join(i.split()).casefold() for i in x}
+                                      <= named)}
+        elif lists:
+            out["table"] = record_table(next(iter(lists.values())), cited, docs=docs)
+        if fid == "customers" and period:
+            out["share"] = customer_share_table((details or {}).get("customers") or {},
+                                                period, stores)
+            if out["share"]["status"] == "computed" and "concentration" in statements:
+                # The table states the concentration this month; the record's own
+                # sentence about it was written at setup and is left off.
+                keys = [k for k in statements]
+                at = keys.index("concentration")
+                out["before"] = record_lines({k: statements[k] for k in keys[:at]}, cited, docs)
+                out["after"] = record_lines({k: statements[k] for k in keys[at + 1:]},
+                                            cited, docs)
+                return out
+        out["before"] = record_lines(statements, cited, docs)
+        return out
+    table = record_table(raw, cited, docs=docs)
+    if table:
+        out["table"] = table
+    else:
+        out["before"] = record_lines(raw, cited, docs)
+    return out
+
+
+def stated_concentration(figs, memo_ref):
+    """The customer concentration the deal record states as figures -- the five
+    largest customers' share and the largest single customer's, with the year and
+    document they come from -- for a borrower that sends no customer detail file.
+    Setup copies these from the underwriting memo; the run never works them out."""
+    if not isinstance(figs, dict) or figs.get("top5_share") is None:
+        return None
+    try:
+        top5 = float(figs["top5_share"])
+        big = figs.get("largest_share")
+        big = None if big is None else float(big)
+    except (TypeError, ValueError):
+        return None
+    return {"top5": top5, "largest": big, "largest_is_max": bool(figs.get("largest_is_max")),
+            "basis": figs.get("basis"), "source_label": figs.get("source_label")
+            or ("Final IC memo" if memo_ref else None), "source": memo_ref}
+
+
+def build_deal_company(dc, cfg, stores, absent, period=None):
+    """What the company does, and the five facts the card states beside it.
+
+    Five fixed rows, so the card reads the same on every borrower and a fact the deal
+    record does not carry is visibly absent rather than silently dropped -- an empty
+    row would read as a company with no end markets rather than a file with no
+    answer. Each row names its sources first; a record list of like items is a table;
+    the customer, end-market and revenue shares are worked out from the month's own
+    detail files (detail_shares.py), never copied from setup.
     """
     static = (dc or {}).get("static") or {}
     profile = static.get("business_profile") or {}
     memo_path = (cfg.get("paths") or {}).get("ic_uw_memo_path")
+    memo_ref = doc_ref(memo_path, stores)
+    details = read_details(cfg, period)
+    docs = record_documents(profile)
     facts, missing = [], []
     for fid, column, label, fields in COMPANY_FACTS:
-        text = flatten_value(first_value(profile, *fields))
-        facts.append({"id": fid, "column": column, "label": label,
-                      "value": text or NOT_ON_FILE, "present": bool(text)})
+        raw = first_value(profile, *fields)
+        text = flatten_value(raw)
+        # The record already holds the fact's structure -- named parts, a list of
+        # people or channels -- so the card keeps it, one line per part, and names
+        # the documents the lines cite once, in the row's sources line.
+        cited = []
+        lines = record_lines(raw, cited, docs) if text else []
+        fact = {"id": fid, "column": column, "label": label,
+                "value": text or NOT_ON_FILE, "present": bool(text),
+                "lines": lines}
+        if text:
+            fact.update(company_layout(fid, raw, details, period, stores, cited, docs))
+        if fid == "customers" and isinstance(raw, dict):
+            fact["concentration"] = stated_concentration(
+                raw.get("concentration_figures"), memo_ref)
+        fact["cited"] = cited
+        files = [s["file"] for s in (fact.get("share"),)
+                 if s and s.get("status") == "computed" and s.get("file")]
+        fact["sources"] = ([dict(memo_ref, label=None)] if memo_ref else []) \
+            + [{"name": c} for c in cited] + files
+        facts.append(fact)
         if not text:
             missing.append(label.lower())
     if missing:
@@ -4161,10 +4852,10 @@ def build_deal_company(dc, cfg, stores, absent):
             "what": "Company facts",
             "reason": "the deal record on file does not state "
                       + ", ".join(sorted(missing))
-                      + " for this borrower, so those rows say so."})
+                      + ", so the Company card leaves them out."})
     return {"one_liner": static.get("business_one_liner"),
             "facts": facts,
-            "source_ref": doc_ref(memo_path, stores)}
+            "source_ref": memo_ref}
 
 
 def covenant_summary_row(spec, absent):
@@ -4213,30 +4904,280 @@ def covenant_summary_row(spec, absent):
             "link": "#sec-covenant", "present": True}
 
 
-def build_deal_terms(dc, dc_path, spec, stores, absent, borrower_name=None):
+# The deal-record fields the Facility row's sentence is built from, each of which
+# setup may have read from a different document.
+FACILITY_TERM_KEYS = ("commitment_usd", "funded_usd", "instrument", "draw_structure")
+
+
+def _term_doc(source, stores, problems=None):
+    """One recorded source as a document ref with its place in the document, or
+    None when it names no file in the source or results folder, or a file its
+    readable folder does not hold -- a link to a path nobody can open would look
+    like a citation and answer nothing. Each source set aside is named in
+    `problems`, for the memo to report.
+
+    The link opens the file; the page, clause, sheet and cells are printed in
+    the box beside it (`ml.term_source_place`)."""
+    try:
+        usable = bool(ml.parse_store_path(source.get("document")))
+    except ml.ConfigError:
+        usable = False
+    if not usable:
+        if problems is not None:
+            # The file's name only: the recorded value may be a full path on the
+            # machine that ran setup, which the memo must not carry.
+            name = os.path.basename(str(source.get("document") or "").replace("\\", "/"))
+            problems.append(f"{name or 'a recorded document'} is not in the source or "
+                            "results folder")
+        return None
+    if ml.not_on_file(source["document"]):
+        if problems is not None:
+            problems.append(f"{source['document']} is not in its folder")
+        return None
+    ref = doc_ref(source["document"], stores)
+    if not ref:
+        return None
+    # The box points at the page or cell and opens the file there; it does not
+    # repeat a quote from it, so the reader checks the document itself. The
+    # quote stays in the deal record for setup's own check.
+    place = {k: v for k, v in ml.term_source_place(source).items() if k != "quote"}
+    # The link opens the file at that place: a PDF on its page, a workbook on
+    # its sheet and cell (`ml.place_link`).
+    return dict(ref, **place, url=ml.place_link(ref.get("url"), place.get("page"),
+                                                 place.get("sheet"), place.get("cells")))
+
+
+def _given(v):
+    return v not in (None, "", [], {})
+
+
+def _term_groups(fac, key, precedence):
+    """One term's sources split into the parts they state, each part's sources
+    ranked by the fund's precedence: [(component, ranked)].
+
+    Precedence decides only between documents that state the same thing. A fee
+    letter naming the fee types and a sources-and-uses stating the closing fees
+    paid are two parts (setup marks each with `component`), layered, not a
+    conflict. Within a part, the highest-ranked source that STATES a value comes
+    first: a higher document that is silent on the part does not outrank a lower
+    one's figure. Setup's own estimate never comes first unless nothing else is
+    recorded for the part.
+    """
+    order, parts = [], {}
+    for s in ml.term_sources(fac, key):
+        part = str(s.get("component") or "").strip()
+        if part not in parts:
+            order.append(part)
+            parts[part] = []
+        parts[part].append(s)
+    out = []
+    for part in order:
+        ranked = ml.rank_term_sources(parts[part], precedence)
+        stating = [s for s in ranked
+                   if _given(s.get("value")) and s.get("kind") != "estimate"]
+        if stating:
+            ranked = [stating[0]] + [s for s in ranked if s is not stating[0]]
+        out.append((part, ranked))
+    return out
+
+
+def _resolve_term(fac, key, precedence, field_value):
+    """The value the memo shows for one term, and where it came from.
+
+    Each part's top source gives its `value`; several parts read as one line in
+    the order setup recorded them. With no recorded value, the deal-record field.
+    An estimate is never a term's value: a term only an estimate states has none.
+    Returns (value, groups, conflict, estimate_only), where `conflict` means two
+    documents state different values for the same part.
+    """
+    groups = _term_groups(fac, key, precedence)
+    values, conflict = [], False
+    for _part, ranked in groups:
+        top = ranked[0]
+        if top.get("kind") == "estimate" or not _given(top.get("value")):
+            continue
+        values.append(top["value"])
+        conflict = conflict or any(
+            _given(s.get("value")) and s.get("kind") != "estimate"
+            and not ml.same_term_value(s["value"], top["value"]) for s in ranked[1:])
+    estimate_only = bool(groups) and all(r[0].get("kind") == "estimate" for _, r in groups)
+    if estimate_only:
+        value = None
+    elif len(values) == 1:
+        value = values[0]
+    elif values:
+        value = "; ".join(flatten_value(v) for v in values)
+    else:
+        value = field_value
+    return value, groups, conflict, estimate_only
+
+
+def _term_citations(groups, stores, problems=None):
+    """The sources as the refs a row's box links, each part's top source first.
+
+    A ref carries the file and its place only: what each source says, and where
+    it stands in the order, is the box's method line (`_term_method`), so a
+    source line stays a short link whatever layout the box prints it in.
+    """
+    out = []
+    for _part, ranked in groups:
+        for s in ranked:
+            ref = _term_doc(s, stores, problems)
+            if ref is not None and ref not in out:
+                out.append(ref)
+    return out
+
+
+def _doc_word(source):
+    """A source as the method line names it: its file name without the folder
+    or the extension ("amendment_1.pdf" reads "amendment 1")."""
+    name = os.path.basename(str(source.get("document") or "").replace("\\", "/"))
+    return " ".join(os.path.splitext(name)[0].replace("_", " ").split()) or "a document"
+
+
+def _and(words):
+    words = list(dict.fromkeys(w for w in words if w))
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
+
+
+def _term_method(label, groups, conflict, cited):
+    """The sentence a row's box opens with: where the value was read and, when
+    several documents state it, what each says and why the row shows the one it
+    does. The source lines under it are plain links to the files."""
+    if not cited:
+        return (f"{label} as the deal record states it. Setup recorded no document "
+                "on file for this term.")
+    if groups and all(r[0].get("kind") == "estimate" for _, r in groups):
+        top = groups[0][1][0]
+        basis = flatten_value(top.get("basis"))
+        said = flatten_value(top.get("value"))
+        return (f"No document on file states the {label.lower()}. Setup's own estimate, "
+                "not a contractual term" + (f": {said}" if said else "")
+                + (f" (basis: {basis})" if basis else "")
+                + f", worked out from {_doc_word(top)}.")
+    named = [(p, r) for p, r in groups if r]
+    if len(named) > 1 and any(p for p, _ in named):
+        text = (f"{label}, each part as the document that states it: "
+                + "; ".join(f"{p or 'the rest'} from {_doc_word(r[0])}" for p, r in named)
+                + ".")
+    else:
+        # A card value read from two terms names each term's document.
+        docs = list(dict.fromkeys(_doc_word(r[0]) for _, r in named))
+        text = f"{label} as {_and(docs)} " + ("states" if len(docs) == 1 else "state") + " it."
+    for part, ranked in named:
+        top, rest = ranked[0], ranked[1:]
+        if not rest:
+            continue
+        where = f" on the {part}" if part and len(named) > 1 else ""
+        same, other, quiet = [], {}, []
+        for s in rest:
+            if s.get("kind") == "estimate":
+                continue
+            if not _given(s.get("value")) or not _given(top.get("value")):
+                quiet.append(_doc_word(s))
+            elif ml.same_term_value(s["value"], top["value"]):
+                same.append(_doc_word(s))
+            else:
+                key = next((k for k in other if ml.same_term_value(k, s["value"])),
+                           flatten_value(s["value"]))
+                other.setdefault(key, []).append(_doc_word(s))
+        if other:
+            kind = ml.TERM_SOURCE_KIND_WORDS.get(top.get("kind"), "this document")
+            text += (f" The documents on file disagree{where}: {_doc_word(top)} ranks "
+                     f"first in the fund's order of precedence, as {kind}; "
+                     + "; ".join(f"{_and(docs)} {'say' if len(set(docs)) > 1 else 'says'} {v}"
+                                 for v, docs in other.items()) + ".")
+        if same:
+            text += (f" {_and(same)} {'state' if len(set(same)) > 1 else 'states'} "
+                     f"the same{where}.")
+        if quiet:
+            text += f" Also cited{where}: {_and(quiet)}."
+    return text
+
+
+def build_deal_terms(dc, dc_path, spec, stores, absent, borrower_name=None,
+                     precedence=None):
     """The deal's economics as the Key terms card prints them.
 
-    Sixteen fixed rows in one fixed order, each stating what the executed
-    documents set. The facility row is COMPOSED -- size, what is drawn and how it
-    may be drawn read as one sentence rather than three cells a reader has to
-    add up -- and it carries the availability sentence, because a size beside a
-    funded balance invites a subtraction that is very often not available money.
+    Sixteen fixed rows in one fixed order. Each row cites the document setup read
+    the term from (`static.facility.term_sources`), not the credit agreement by
+    default: a deal's terms sit in its amendments, security agreement, fee letter,
+    closing workbooks and IC memo too. Where several documents state a term, the
+    fund's order of precedence (`precedence`, from borrower-config
+    `term_source_precedence`, else `ml.TERM_SOURCE_PRECEDENCE`) picks the one the
+    row shows, and the box lists the rest. A term with no recorded document cites
+    the deal record alone; a row with no value cites nothing.
+
+    The facility row is COMPOSED -- size, what is drawn and how it may be drawn
+    read as one sentence rather than three cells a reader has to add up -- and it
+    carries the availability sentence, because a size beside a funded balance
+    invites a subtraction that is very often not available money.
     """
     static = (dc or {}).get("static") or {}
     fac = static.get("facility") or {}
     fees = fac.get("fees") if isinstance(fac.get("fees"), dict) else {}
-    ref = doc_ref(dc_path, stores)
-    avail = availability(fac)
-    rows, missing = [], []
+    dc_ref = doc_ref(dc_path, stores)
+    problems = ml.term_source_problems(fac, precedence)
+
+    def wrap(cited):
+        # The deal record stays the row's own ref, with the documents it was read
+        # from under it: the box shows those and never names the record itself.
+        return dict(dc_ref, upstream=cited) if dc_ref is not None else (cited or None)
+
+    # The facility sentence: each part from its own top-ranked source.
+    shown_fac, fac_cited, fac_conflict = dict(fac), [], False
+    avail_keys = [k for k in AVAILABILITY_FIELDS if _num(fac.get(k)) is not None][:1]
+    for key in (*FACILITY_TERM_KEYS, *avail_keys):
+        value, groups, conflict, _est = _resolve_term(fac, key, precedence, fac.get(key))
+        if key.endswith("_usd") and _num(value) is None:
+            value = fac.get(key)
+        shown_fac[key] = value
+        fac_conflict = fac_conflict or conflict
+        fac_cited += [r for r in _term_citations(groups, stores, problems)
+                      if r not in fac_cited]
+    facility_ref = wrap(fac_cited)
+
+    avail = availability(shown_fac)
+    rows, missing, not_stated = [], [], []
     for rid, label, fields in TERM_ROWS:
         note = fac.get("_" + rid + "_note")
-        if rid == "sponsor":
-            raw = static.get("sponsor_status")
-        elif rid == "facility":
-            raw = _facility_sentence(fac)
-            note = avail.get("undrawn_note")
+        if rid == "facility":
+            raw, note = _facility_sentence(shown_fac), avail.get("undrawn_note")
+            conflict = fac_conflict
+            method = ("The facility's size, funding and structure as the documents "
+                      "below state them." if fac_cited else
+                      _term_method(label, [], False, []))
+            if fac_conflict:
+                method += (" The documents on file disagree on part of it; each one "
+                           "and what it says is listed below, the one used first.")
+            row_ref = facility_ref
         else:
-            raw = first_value(fac, *fields) or first_value(fees, *fields)
+            keys = ("sponsor", "sponsor_status") if rid == "sponsor" else (rid, *fields)
+            key = next((k for k in keys if ml.term_sources(fac, k)), None)
+            field = (static.get("sponsor_status") if rid == "sponsor"
+                     else first_value(fac, *fields) or first_value(fees, *fields))
+            raw, groups, conflict, estimate_only = _resolve_term(fac, key, precedence,
+                                                                 field)
+            cited = _term_citations(groups, stores, problems)
+            method = _term_method(label, groups, conflict, cited)
+            row_ref = wrap(cited)
+            stated_by = next((r[0] for _, r in groups if r[0].get("kind") != "estimate"
+                              and _given(r[0].get("value"))), {})
+            said = flatten_value(raw) or ""
+            if estimate_only or said.lower().rstrip(". ") == NOT_STATED or (
+                    _NONE_WORDS.match(said)
+                    and stated_by.get("kind") not in ml.TERM_SOURCE_EXECUTED_KINDS):
+                # "None" is a claim about the deal, so an executed document has to
+                # make it; without one the honest words are that nothing on file
+                # states the term. An estimate is never the value either: the row
+                # says not stated, and only its box carries the estimate.
+                keep = estimate_only and bool(cited)
+                rows.append({"id": rid, "label": label, "value": NOT_STATED,
+                             "kind": "text", "note": None,
+                             "method": method if keep else None, "conflict": False,
+                             "source_ref": row_ref if keep else None, "present": False})
+                not_stated.append(label.lower())
+                continue
         text = flatten_value(raw)
         # The borrower is known -- it is the name at the top of this memo -- so a
         # facility record that does not repeat it says the borrower's name rather
@@ -4247,22 +5188,110 @@ def build_deal_terms(dc, dc_path, spec, stores, absent, borrower_name=None):
                 else "prose" if text and len(text) > 140 else "text")
         rows.append({"id": rid, "label": label,
                      "value": text or NOT_ON_FILE, "kind": kind,
-                     "note": note, "source_ref": ref, "present": bool(text)})
+                     "note": note, "method": method if text else None,
+                     "conflict": bool(text) and conflict,
+                     "source_ref": row_ref if text else None,
+                     "present": bool(text)})
+        # Two or more fees, each with its own terms, read as a table of fee and
+        # terms rather than one run-on line. The words are the record's own.
+        if rid == "fees" and isinstance(raw, dict):
+            lines = [(_label_of(k), " ".join(str(flatten_value(x) or "").split()))
+                     for k, x in _named_parts(raw)]
+            lines = [[k, x] for k, x in lines if x]
+            if len(lines) >= 2:
+                rows[-1]["table"] = {"columns": ["Fee", "Terms"], "rows": lines}
         if not text:
             missing.append(label.lower())
-    if missing:
+
+    def trace(label, *keys):
+        # A card value reads the same documents, in the same order of precedence,
+        # as the row for its terms: the same links, method line and conflict flag.
+        groups, conflict = [], False
+        for key in keys:
+            if key:
+                _v, g, c, _e = _resolve_term(fac, key, precedence, fac.get(key))
+                groups += g
+                conflict = conflict or c
+        cited = _term_citations(groups, stores, problems)
+        return {"source_ref": wrap(cited), "conflict": conflict,
+                "method": _term_method(label, groups, conflict, cited)}
+
+    if problems:
+        # Never dropped unseen: a citation setup recorded but the memo could not
+        # use is named, so the record can be corrected.
+        absent.append({
+            "kind": "term_source_invalid", "section": "deal_terms",
+            "what": "Key terms sources",
+            "reason": "the deal record's note of where some terms were read could not "
+                      "all be used, so those rows do not cite it: "
+                      + "; ".join(dict.fromkeys(problems)) + "."})
+    if not_stated:
         absent.append({
             "kind": "term_absent", "section": "deal_terms", "what": "Key terms",
-            "reason": "the executed documents on file do not state "
-                      + ", ".join(missing) + " for this deal, so those rows say so."})
+            "reason": "the documents on file do not state "
+                      + ", ".join(not_stated) + " for this deal, so those rows say so."})
+    if missing:
+        absent.append({
+            "kind": "term_unrecorded", "section": "deal_terms", "what": "Key terms",
+            "reason": "the deal record does not yet record "
+                      + ", ".join(missing) + "; re-running setup reads them from the "
+                      "documents on file, so until then those rows say not on file."})
     return {"rows": rows,
+            "card": key_terms_card(fac.get("key_terms_card"), trace, stores),
             "covenant_summary_row": covenant_summary_row(spec, absent),
             # Carried for the figures the card prints, not for the page.
-            "commitment_usd": _num(fac.get("commitment_usd")),
-            "funded_usd": _num(fac.get("funded_usd")),
+            "commitment_usd": _num(shown_fac.get("commitment_usd")),
+            "funded_usd": _num(shown_fac.get("funded_usd")),
             "undrawn_usd": avail.get("undrawn_usd"),
             "undrawn_note": avail.get("undrawn_note"),
-            "source_ref": ref}
+            "source_ref": facility_ref}
+
+
+def key_terms_card(card, trace, stores):
+    """The Key terms card as setup laid it out: a strip of headline terms, then
+    groups of rows, each value in the record's short words. `terms` names the
+    facility keys the value was read from, and `trace(label, *terms)` gives it the
+    same sources, method line and conflict flag as those terms' rows
+    (`static.facility.term_sources`). Without one the card prints the fixed rows
+    instead."""
+    if not isinstance(card, dict) or not (card.get("strip") or card.get("groups")):
+        return None
+
+    def item(x):
+        if not isinstance(x, dict) or not x.get("value"):
+            return None
+        out = {k: x.get(k) for k in ("label", "value", "note", "sub") if x.get(k)}
+        t = trace(x.get("label") or "The term", *(x.get("terms") or []))
+        out["source_ref"] = t.get("source_ref")
+        out["method"] = t.get("method")
+        out["conflict"] = bool(t.get("conflict"))
+        if x.get("fees"):
+            out["fees"] = [{"name": f.get("name"), "amount": _num(f.get("amount"))}
+                           for f in x["fees"] if isinstance(f, dict)]
+            # The total is the sum of the fees, worked out here. Setup's own total is
+            # kept only to say so when it does not match that sum.
+            amounts = [f["amount"] for f in out["fees"]]
+            out["total"] = (round(sum(amounts), 2)
+                            if amounts and all(a is not None for a in amounts) else None)
+            stated = _num(x.get("total"))
+            if stated is not None and (out["total"] is None
+                                       or abs(stated - out["total"]) >= 0.5):
+                out["total_stated"] = stated
+            out["total_note"] = x.get("total_note")
+        if x.get("link"):
+            out["link"] = x["link"]
+        return out
+
+    strip = [i for i in map(item, card.get("strip") or []) if i]
+    groups = []
+    for g in card.get("groups") or []:
+        rows = [i for i in map(item, (g or {}).get("rows") or []) if i]
+        if rows:
+            groups.append({"title": g.get("title"), "rows": rows})
+    sources = [{"name": s.get("name"),
+                "ref": doc_ref(s.get("path"), stores) if s.get("path") else None}
+               for s in card.get("sources") or [] if isinstance(s, dict) and s.get("name")]
+    return {"strip": strip, "groups": groups, "sources": sources}
 
 
 def _facility_sentence(fac):
@@ -4283,33 +5312,40 @@ def _facility_sentence(fac):
 
 
 def build_deal_transaction(dc, cfg, stores, absent):
-    """The five elements the transaction paragraph rests on, and the gaps in them.
+    """The five elements the transaction paragraph rests on, as field hints.
 
-    The paragraph itself is the analyst's; what the payload owes it is which of
-    the five elements the file actually carries, so an element no document states
-    is named to the reader instead of being written around.
+    The paragraph is the analyst's, written from the whole deal record and the
+    documents. A deal record may state an element under any field (the agent in
+    the agreement reference, proceeds in the draw structure), so a field-name
+    match here is a hint for the writer, never a finding that no document states
+    the element. The paragraph leaves out what no source states. Use of proceeds
+    is the one element a reader expects in every deal, so when the deal record
+    mentions it nowhere the run lists it on the memo's data-quality card, not in the
+    paragraph.
     """
     static = (dc or {}).get("static") or {}
     fac = static.get("facility") or {}
     paths = cfg.get("paths") or {}
-    elements, gaps = {}, []
+    elements = {}
     ref = doc_ref(paths.get("credit_agreement_path"), stores)
     for eid, words, fields in TRANSACTION_ELEMENTS:
         raw = first_value(fac, *fields)
         if eid == "facility_structure" and raw is not None:
             raw = _facility_sentence(fac) or raw
         text = flatten_value(raw)
-        elements[eid] = {"present": bool(text), "value": text or None,
+        elements[eid] = {"words": words, "present": bool(text),
+                         "value": text or None,
                          "source_ref": ref if text else None}
-        if not text:
-            gaps.append({"id": eid, "words": words})
-    if gaps:
+    # A deal record often states proceeds outside the named fields (in the draw
+    # structure, say), so the note fires only when no text in it mentions them.
+    if (not elements.get("use_of_proceeds", {}).get("present")
+            and "proceeds" not in json.dumps(static, ensure_ascii=False).casefold()):
         absent.append({
-            "kind": "transaction_element_absent", "section": "deal_transaction",
-            "what": "Transaction summary",
-            "reason": "no document on file states "
-                      + ", ".join(g["words"] for g in gaps)
-                      + ", so the summary names those as not on file."})
+            "kind": "transaction_element_unstated", "section": "deal_transaction",
+            "what": "Use of proceeds",
+            "reason": "the deal record does not mention a use of proceeds, so the "
+                      "transaction paragraph leaves it out. Check the credit agreement "
+                      "and the IC memo."})
     sources = []
     for path, dated in ([(paths.get("credit_agreement_path"), None)]
                         + [(p, None) for p in
@@ -4320,19 +5356,18 @@ def build_deal_transaction(dc, cfg, stores, absent):
         d = doc_ref(path, stores, dated=dated)
         if d:
             sources.append(d)
-    return {"elements": elements, "gaps": gaps, "sources": sources}
+    return {"elements": elements, "sources": sources}
 
 
 def build_deal_security(dc, cfg, period, stores, absent):
     """Who holds the loan and on what basis, as of period end.
 
-    Two rows under eight fixed columns. The holder row restates the executed
-    documents and nothing else: no document on file allocates the loan across
-    the fund vehicles, so that split is LEFT UNDETERMINED rather than
-    inferred from fund names. Cost at close is par net of the discount the deal
-    record states; the loan-level balance outstanding is an open request whenever
-    the model's funded-debt line mixes our loan with the borrower's others; marks
-    and enterprise value live with fund accounting, so they are not on file here.
+    The card prints a facts list of what the sources state: held at close, cost,
+    any stated balance or mark, and the holder. The rows below carry the figures;
+    a column no document fills is left out of the card. The holder line names the
+    agreement by the name the sources line uses, and states the split across
+    lender vehicles only as the deal record states it. Cost at close is par net
+    of the discount the deal record states.
     """
     static = (dc or {}).get("static") or {}
     fac = static.get("facility") or {}
@@ -4385,7 +5420,19 @@ def build_deal_security(dc, cfg, period, stores, absent):
                   "accrued PIK cannot be separated out; the mark and the "
                   "enterprise value sit with fund accounting and the valuation "
                   "process rather than in the monthly package."})
+    holder = None
+    if agreement_ref:
+        name = str(agreement_ref.get("name") or "the credit agreement")
+        split = flatten_value(first_value(fac, "lender_split", "holder_split",
+                                          "allocation_by_vehicle"))
+        holder = (f"Lender of record under the {name}; "
+                  + (f"split across lender vehicles: {split}" if split else
+                     # Printed only after the deal record was checked for a split.
+                     "the split across lender vehicles is not stated"))
     return {"as_of": _us_date(as_of_iso),
+            "holder": holder,
+            "holder_ref": agreement_ref,
+            "sources": [agreement_ref] if agreement_ref else [],
             "columns": [(c + f" · {_us_date(as_of_iso)}"
                          if c.startswith("Principal") and as_of_iso else c)
                         for c in SECURITY_COLUMNS],
@@ -4393,102 +5440,181 @@ def build_deal_security(dc, cfg, period, stores, absent):
                      {"id": "total", "kind": "total", "cells": total}]}
 
 
+# The lien a security description opens with, in the words a ranking column uses.
+# Second lien and unsecured are tested first: a second-lien text often also names the
+# first lien it ranks behind, and "senior secured" says nothing about lien rank.
+RANKING_WORDS = ((re.compile(r"\b(second[- ]priority|second[- ]lien)\b", re.I), "Second lien"),
+                 (re.compile(r"\bunsecured\b", re.I), "Unsecured"),
+                 (re.compile(r"\b(first[- ]priority|first[- ]lien)\b", re.I), "First lien"))
+
+
+def ranking_of(*texts):
+    """"First lien", "Second lien" or "Unsecured" from the first text that says which;
+    None when none does. The full security description stays in its own block."""
+    for text in texts:
+        for pattern, word in RANKING_WORDS:
+            if text and pattern.search(str(text)):
+                return word
+    return None
+
+
 def build_deal_capstructure(dc, cfg, model, period, group, stores, absent,
                             unit=None):
-    """The capital structure, deduced, with what it could not attribute stated.
+    """The capital structure as one stack of claims at period end, with leverage.
 
-    Rows run in one fixed order: our own instrument from the executed documents,
-    then any other lender the file names with its ranking against our lien, then
-    the residual between those and the funded-debt line the monthly reporting
-    carries -- stated, never absorbed, because a balance the package does not
-    explain is a finding. The total is the figure the leverage test is measured
-    on; memo rows below it are debt-like items that are not funded debt; equity
-    is book value and total capitalization is the two added.
+    Each row is a claim on the company at the month end: each loan, any funded debt
+    the balance sheet carries beyond the loans the documents name, the total, and
+    equity at book below them. Every row is measured on the same date, and each
+    debt row carries its multiple of the twelve months' EBITDA, so the columns hold
+    for every row.
+
+    Our loan's balance is its principal at the month end off its debt-service
+    schedule, compared with the balance sheet's funded debt. When the two agree
+    within 0.5% and no other lender is named, the balance sheet's figure stands for
+    our loan; a larger gap is its own row. With no schedule on file and no other
+    lender named, the balance sheet's funded debt is our loan, and the row says so. The amount funded at
+    closing is never compared with a month-end balance: on an amortizing loan the
+    gap is repayment, not unexplained debt.
     """
     static = (dc or {}).get("static") or {}
     fac = static.get("facility") or {}
-    dc_path = (cfg.get("paths") or {}).get("deal_context_path")
-    dc_ref = doc_ref(dc_path, stores)
-    rows = []
-    ours = _num(fac.get("funded_usd"))
-    rows.append({
-        "id": "our_instrument",
-        "label": flatten_value(fac.get("instrument")) or "Our loan",
-        "ranking": flatten_value(fac.get("security")),
-        "value": ours, "unit": "usd" if ours is not None else None,
-        "source_ref": dc_ref, "sub": False})
+    paths = cfg.get("paths") or {}
+    dc_ref = doc_ref(paths.get("deal_context_path"), stores)
+    to_usd = (lambda v: v) if unit is None else unit.to_dollars
+    total = _num((group or {}).get("total_ex_leases"))
+    fd_ref = None
+    if group:
+        fd_ref = {"store": _store_of(paths.get("model_output_path")),
+                  "path_in_store": _in_store(paths.get("model_output_path")),
+                  "sheet": "Balance Sheet", "period": period}
+        fd_ref["url"] = _url(fd_ref["store"], fd_ref["path_in_store"], stores)[0]
 
-    # Another lender only ever appears because a document names it. Nothing here
-    # reads a lender out of a balance: an unexplained balance is the residual row
-    # below, which says it is unexplained.
+    # The twelve months' EBITDA every multiple divides by, off the model's own row.
+    lines = cfg.get("model_lines") or {}
+    ebitda_row = lines.get("ebitda_bridge") or lines.get("reported_ebitda")
+    ebitda, why_ebitda = (None, "the model is not on file") if model is None else \
+        _model_sum(model, ebitda_row, period, to_usd, cfg, stores, "EBITDA")
+    if ebitda is not None:
+        # The name of the model row summed, so the card names the EBITDA it divides by.
+        ebitda["label"] = ebitda_row
+    if ebitda is None:
+        absent.append({"kind": "ltm_ebitda_absent", "section": "deal_capstructure",
+                       "what": "Debt as a multiple of EBITDA",
+                       "reason": f"no twelve months' EBITDA: {why_ebitda}."})
+
     named = first_value(static, "other_debt", "prior_liens", "other_lenders") or []
     if isinstance(named, dict):
         named = [named]
-    others_total = 0.0
-    for i, entry in enumerate(named if isinstance(named, list) else []):
-        if not isinstance(entry, dict):
-            continue
-        v = _num(first_value(entry, "amount_usd", "balance_usd", "value"))
-        if v is not None:
-            others_total += v
-        rows.append({
-            "id": f"other_lender.{_slug(entry.get('lender') or entry.get('name') or i)}",
-            "label": flatten_value(first_value(entry, "lender", "name")) or "Other lender",
-            "ranking": flatten_value(first_value(entry, "ranking", "lien", "priority")),
-            "value": v, "unit": "usd" if v is not None else None,
-            "source_ref": dc_ref, "sub": False})
-    if not rows[1:]:
-        absent.append({
-            "kind": "debt_schedule_absent", "section": "deal_capstructure",
-            "what": "Other lenders",
-            "reason": "the borrower delivers no schedule of its borrowings, so no "
-                      "other lender is named and the balance below our own loan is "
-                      "shown as unattributed."})
+    named = [e for e in (named if isinstance(named, list) else []) if isinstance(e, dict)]
 
-    total = _num((group or {}).get("total_ex_leases"))
+    sched = next(iter(loan_schedules(paths).get("loans") or []), None)
+    sched_row = next((r for r in (sched or {}).get("rows") or []
+                      if str(r.get("month") or "")[:7] == period), None)
+    principal = _num(loan_principal(sched_row)) if sched_row else None
+    at_close = _num(fac.get("funded_usd"))
+    close_words = (f" Funded at closing: ${at_close:,.0f}." if at_close is not None else "")
+    # Our loan's balance and any debt the documents do not name, both at the month end.
+    # With the schedule on file, the balance sheet's funded debt less our principal and
+    # the named lenders is a gap. A gap inside the threshold is rounding or fees, so the
+    # balance sheet's figure, the one the leverage test uses, stands for our loan when no
+    # other lender is named. A larger gap is debt the documents do not name, and it gets
+    # its own row: it is never folded into our loan.
+    others_known = all(_num(first_value(e, "balance_usd", "amount_usd", "value")) is not None
+                       for e in named)
+    others_sum = sum(_num(first_value(e, "balance_usd", "amount_usd", "value")) or 0.0
+                     for e in named)
+    threshold = 0.005 * max(total or 0.0, 1.0)
+    gap = (round(total - principal - others_sum, 2)
+           if principal is not None and total is not None and others_known else None)
+    sched_ref = ([{"store": _store_of(sched["schedule"]),
+                   "path_in_store": _in_store(sched["schedule"]), "period": period}]
+                 if principal is not None else None)
+    if not named and total is not None and principal is None:
+        ours, how = total, ("The balance sheet's funded debt at the month end. No debt-service "
+                            "schedule is on file and the documents name no other lender, so "
+                            "it is taken as this loan's balance." + close_words)
+        ours_ref = [fd_ref]
+    elif not named and gap is not None and abs(gap) < threshold:
+        ours, how = total, ("The balance sheet's funded debt at the month end, the figure the "
+                            "leverage test uses. The loan's debt-service schedule gives "
+                            f"${principal:,.0f}, within 0.5% of it, and the documents name no "
+                            "other lender." + close_words)
+        ours_ref = [fd_ref] + sched_ref
+    elif principal is not None:
+        ours, how = principal, ("The loan's principal at the month end, off its "
+                                "debt-service schedule." + close_words)
+        ours_ref = [{"store": _store_of(sched["schedule"]),
+                     "path_in_store": _in_store(sched["schedule"]), "period": period}]
+    else:
+        ours, how, ours_ref = None, "No month-end balance on file for this loan." + close_words, [dc_ref]
+
+    rows = []
+
+    def debt_row(rid, label, ranking, value, calc, refs, detail=None, strong=False):
+        multiple = None
+        if value is not None and ebitda and ebitda["value"] > 0:
+            multiple = value / ebitda["value"]
+        rows.append({"id": rid, "kind": "debt", "label": label, "detail": detail,
+                     "ranking": ranking, "value": value,
+                     "unit": "usd" if value is not None else None, "calc": calc,
+                     "source_ref": [r for r in refs if r], "strong": strong,
+                     "multiple": multiple,
+                     "multiple_calc": (None if multiple is None else
+                                       f"{label} over the twelve months' EBITDA to the month end."),
+                     "multiple_steps": (None if multiple is None else [
+                         {"l": label, "n": value, "u": "usd"},
+                         {"l": "LTM EBITDA", "n": ebitda["value"], "u": "usd", "op": "÷"},
+                         {"l": f"{label} / EBITDA", "n": multiple, "u": "x", "op": "=", "res": True}]),
+                     "multiple_ref": (ebitda or {}).get("refs") or []})
+
+    debt_row("our_instrument", flatten_value(fac.get("instrument")) or "Our loan",
+             ranking_of(fac.get("ranking"), fac.get("security")), ours, how, ours_ref,
+             detail=flatten_value(fac.get("interest_rate")))
+    for i, entry in enumerate(named):
+        v = _num(first_value(entry, "balance_usd", "amount_usd", "value"))
+        debt_row(f"other_lender.{_slug(entry.get('lender') or entry.get('name') or i)}",
+                 flatten_value(first_value(entry, "lender", "name")) or "Other lender",
+                 ranking_of(first_value(entry, "ranking", "lien", "priority")) or
+                 flatten_value(first_value(entry, "ranking", "lien", "priority")),
+                 v, "The amount the deal record states for this lender.", [dc_ref])
+    if not named:
+        absent.append({"kind": "debt_schedule_absent", "section": "deal_capstructure",
+                       "what": "Other lenders",
+                       "reason": "the borrower delivers no schedule of its borrowings, so no "
+                                 "other lender is named."})
+    # Debt on the balance sheet that our loan and the named lenders do not account for.
+    # Only a positive gap is debt; a balance sheet below the loans (debt shown net of
+    # issuance costs, say) adds no row.
+    if gap is not None and gap >= threshold:
+        debt_row("other_funded_debt", "Other funded debt on the balance sheet",
+                 None, gap, "Funded debt on the balance sheet less our loan's scheduled "
+                 "principal and the loans the documents name, all at the month end. The "
+                 "reporting does not say what it is.", [fd_ref] + (sched_ref or []))
+    if len(rows) > 1:
+        debt_row("total_funded_debt", "Total funded debt", None, total,
+                 "Funded debt on the month-end balance sheet: the figure the leverage test "
+                 "is measured on.", [fd_ref], strong=True)
+    # Capital leases the balance sheet carries outside funded debt: a memo row with no
+    # multiple, since no leverage test here counts them.
+    lease_total = _num((group or {}).get("lease_total"))
+    if lease_total:
+        rows.append({"id": "memo.capital_leases", "kind": "memo", "label": "Capital leases",
+                     "detail": "Memo row: on the balance sheet, not in funded debt",
+                     "ranking": None, "value": lease_total, "unit": "usd",
+                     "calc": "Lease liabilities on the month-end balance sheet: funded debt "
+                             "including leases less funded debt excluding them.",
+                     "source_ref": [fd_ref] if fd_ref else [], "strong": False,
+                     "multiple": None})
     if total is None:
         absent.append({
             "kind": "funded_debt_absent", "section": "deal_capstructure",
             "what": "Total funded debt",
-            "reason": "this month's review did not produce a funded-debt total for "
-                      "the borrower, so the capital structure shows our own loan and "
-                      "the equity without a total across them, and nothing states "
-                      "what else the borrower owes."})
-    fd_ref = None
-    if group:
-        # The total is the module's own traced group, so the row it seats points at
-        # the same rows the group footed.
-        fd_ref = {"store": _store_of((cfg.get("paths") or {}).get("model_output_path")),
-                  "path_in_store": _in_store((cfg.get("paths") or {}).get(
-                      "model_output_path")), "sheet": "Balance Sheet",
-                  "period": period}
-        fd_ref["url"] = _url(fd_ref["store"], fd_ref["path_in_store"], stores)[0]
-    residual = (None if (total is None or ours is None)
-                else total - ours - others_total)
-    if residual is not None:
-        rows.append({
-            "id": "unattributed_residual",
-            "label": "Other borrowings and leases, unattributed",
-            "ranking": "Composition not stated in the monthly reporting",
-            "value": residual, "unit": "usd", "source_ref": fd_ref, "sub": False})
-    rows.append({
-        "id": "total_funded_debt", "label": "Total funded debt",
-        "ranking": (group or {}).get("basis"),
-        "value": total, "unit": "usd" if total is not None else None,
-        "source_ref": fd_ref, "sub": False})
-    lease_total = _num((group or {}).get("lease_total"))
-    if lease_total:
-        rows.append({
-            "id": "memo.capital_leases", "label": "Memo: capital leases",
-            "ranking": "Included in funded debt only on the lease-inclusive basis",
-            "value": lease_total, "unit": "usd", "source_ref": fd_ref, "sub": True})
+            "reason": "this month's review did not produce a funded-debt total for the borrower."})
 
     equity, equity_ref = None, None
     equity_line = (cfg.get("analysis_lines") or {}).get("total_equity")
-    to_usd = (lambda v: v) if unit is None else unit.to_dollars
     if model is not None and equity_line:
-        equity = to_usd(_num(model.get_line(equity_line, month=period,
-                                            sheet="Balance Sheet")))
+        equity = to_usd(_num(model.get_line(equity_line, month=period, sheet="Balance Sheet")))
         equity_ref = _model_ref(model, model.provenance(equity_line, sheet="Balance Sheet",
                                                        month=period))
     if equity is None:
@@ -4496,20 +5622,39 @@ def build_deal_capstructure(dc, cfg, model, period, group, stores, absent,
             "kind": "equity_absent", "section": "deal_capstructure",
             "what": "Equity at book",
             "reason": "the monthly balance sheet has no equity total under the name "
-                      "this borrower's settings use for it, so equity and total "
-                      "capitalization are not shown."})
-    rows.append({
-        "id": "total_equity", "label": "Total equity, at book",
-        "ranking": "Book value, not a market figure",
-        "value": equity, "unit": "usd" if equity is not None else None,
-        "source_ref": equity_ref, "sub": False})
-    cap = (None if (total is None or equity is None) else total + equity)
-    rows.append({
-        "id": "total_capitalization", "label": "Total capitalization, at book",
-        "ranking": "Funded debt plus equity at book",
-        "value": cap, "unit": "usd" if cap is not None else None,
-        "source_ref": fd_ref, "sub": False})
-    return {"rows": rows, "funded_debt": group}
+                      "this borrower's settings use for it."})
+    rows.append({"id": "total_equity", "kind": "equity", "label": "Equity at book",
+                 "detail": "Accounting value, not a market value", "ranking": "Residual",
+                 "value": equity, "unit": "usd" if equity is not None else None,
+                 "calc": "Book value from the month-end balance sheet, not a market figure.",
+                 "source_ref": [equity_ref] if equity_ref else [], "strong": False})
+    # The card's words, read from the deal record. The short name is the
+    # instrument's first clause; the rate line, the security package's parts and
+    # the sponsor's equity at closing are optional fields setup writes. Where they
+    # are absent the card falls back to the record's full sentences, or leaves the
+    # line out.
+    package = fac.get("security_package") if isinstance(fac.get("security_package"), dict) else None
+    sponsor = static.get("sponsor_equity_at_close")
+    sponsor = sponsor if isinstance(sponsor, dict) and _num(sponsor.get("amount_usd")) else None
+    rows[0]["short_label"] = (str(fac.get("instrument") or "").split(",")[0].strip()
+                              or rows[0]["label"])
+    rows[0]["rate_line"] = flatten_value(fac.get("rate_line"))
+    rows[0]["maturity"] = str(fac.get("maturity_date") or "")[:10] or None
+    # The documents the card's figures come from, in the order the sources line names
+    # them: the balance sheet (funded debt or equity), the debt-service schedule when a
+    # balance comes from it, then the deal record the words come from.
+    used = [r for row in rows for r in (row.get("source_ref") or []) if isinstance(r, dict)]
+    sources = []
+    sheet_ref = fd_ref if fd_ref in used else (equity_ref if equity is not None else None)
+    if sheet_ref:
+        sources.append({"kind": "balance_sheet", "ref": sheet_ref})
+    if sched_ref and sched_ref[0] in used:
+        sources.append({"kind": "schedule", "ref": sched_ref[0]})
+    if dc_ref:
+        sources.append({"kind": "deal_record", "ref": dc_ref})
+    return {"rows": rows, "funded_debt": group, "ltm_ebitda": ebitda, "sources": sources,
+            "security": flatten_value(fac.get("security")),
+            "security_package": package, "sponsor": sponsor}
 
 
 def capstructure_figures(cap):
@@ -4529,12 +5674,18 @@ def capstructure_figures(cap):
             "section": "deal_capstructure",
             "label": row.get("label"), "value": row["value"], "unit": "usd",
             "scaled_by": 1.0,
-            "calc": (f"{row.get('label')} at {row.get('ranking') or 'book'}, as the "
-                     "capital structure is deduced from the executed documents and "
-                     "the month's balance sheet."),
+            "calc": row.get("calc") or row.get("label"),
             "source_ref": [ref] if isinstance(ref, dict) else (ref or []),
             "hops": [],
         })
+        if row.get("multiple") is not None:
+            figs.append({
+                "id": f"capstructure.{_slug(row.get('id'))}.multiple",
+                "section": "deal_capstructure",
+                "label": f"{row.get('label')} / EBITDA", "value": row["multiple"],
+                "unit": "x", "scaled_by": 1.0, "calc": row.get("multiple_calc"),
+                "steps": row.get("multiple_steps") or [],
+                "source_ref": list(row.get("multiple_ref") or []), "hops": []})
     return figs
 
 
@@ -4879,7 +6030,8 @@ def covenant_preamble(env, spec, cfg, certified, stores, absent):
         absent.append({
             "kind": "certificate_signature_absent", "section": "covenant_detail",
             "what": "Certificate signer and date",
-            "reason": f"who signed {cert_name} and on what date was not captured when "
+            "reason": f"who signed {os.path.basename(str(cert_name).replace(chr(92), '/'))} "
+                      "and on what date was not captured when "
                       "its figures were read, so the memo names the certificate "
                       "without naming its signatory."})
     return {"agreement": {"text": flatten_value((spec or {}).get("agreement")),
@@ -5582,7 +6734,8 @@ def build_data_quality(cfg, period, degrade, absent, stores, budget_present, bud
     if "no_url_base" in degrade:
         note("links.folder-has-no-address", "Some links could not be built",
              "For some files the monitor knows the folder but not its web address, so "
-             "those figures name the file without a link rather than guess one.")
+             "those figures name the file without a link rather than guess one. The "
+             "monitor needs that folder's web address connected.")
     if "no_upstream" in degrade:
         note("links.stops-at-the-model", "Some figures trace to the model, not past it",
              "Some figures trace to the cell of the monitoring workbook they were read "
@@ -5597,8 +6750,9 @@ def build_data_quality(cfg, period, degrade, absent, stores, budget_present, bud
         if kind == "line_not_found":
             note(f"model.line-missing.{_slug(a.get('what'))}",
                  "A statement line was not found",
-                 f"The monitoring workbook holds no line called \"{a.get('what')}\", so "
-                 f"any figure that needs it is left off rather than shown as zero.")
+                 f"The monitoring workbook has no "
+                 f"{re.sub(r'[(].*[)]$', '', str(a.get('what') or '')).replace('_', ' ').strip()} "
+                 f"line, so any figure that needs it is left off rather than shown as zero.")
         elif kind == "unit_unstated":
             # The figure's own label ends with the field it was read from
             # ("EBITDA (as-reported) — actual"); the reader wants the metric.
@@ -6150,12 +7304,14 @@ def build(cfg_path, period, out_path, archive_dir=None, model_path=None,
                       "covering analyst's sign-off, so they are left off this memo."})
     sections["header"]["our_view"] = view
 
-    company = build_deal_company(dc, cfg, stores, absent)
+    company = build_deal_company(dc, cfg, stores, absent, period=period)
     sections["deal_company"].update(company)
     terms = build_deal_terms(dc, dc_path, spec, stores, absent,
-                             borrower_name=borrower)
+                             borrower_name=borrower,
+                             precedence=cfg.get("term_source_precedence"))
     sections["deal_terms"]["rows"] = terms["rows"]
     sections["deal_terms"]["covenant_summary_row"] = terms["covenant_summary_row"]
+    sections["deal_terms"]["card"] = terms["card"]
     sections["deal_terms"]["figures"].extend(
         facility_figures(terms, terms.get("source_ref")))
     sections["deal_transaction"].update(
@@ -6534,19 +7690,14 @@ def complete_links(payload, cfg, period):
         notes.append({"id": "model.source-coverage-unavailable", "lead": "Source mapping coverage unavailable",
                       "text": "; ".join(sorted(coverage_unavailable))})
 
-    # key terms read off the deal record: the agreement and the record itself
-    agreement = doc_ref(paths.get("credit_agreement_path"), stores) if paths.get("credit_agreement_path") else None
-    record = doc_ref(paths.get("deal_context_path"), stores) if paths.get("deal_context_path") else None
+    # A Key terms row's ref as a list, like every other figure's. Each row already
+    # cites the documents its term was read from (build_deal_terms); nothing is
+    # added here, so a term never cites a document it was not read from.
     for row in (sections.get("deal_terms") or {}).get("rows") or []:
         if not row.get("present"):
             continue
         refs = row.get("source_ref")
-        refs = [refs] if isinstance(refs, dict) else list(refs or [])
-        have = {(x.get("store"), x.get("path_in_store")) for x in refs if isinstance(x, dict)}
-        for extra in ((agreement,) if not refs else ()):
-            if extra and (extra.get("store"), extra.get("path_in_store")) not in have:
-                refs.append(extra)
-        row["source_ref"] = refs
+        row["source_ref"] = [refs] if isinstance(refs, dict) else list(refs or [])
     perf = (sections.get("snapshot_performance") or {}).get("performance_views")
     if isinstance(perf, dict):
         months = set()

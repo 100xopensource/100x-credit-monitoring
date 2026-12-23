@@ -40,6 +40,9 @@ _LEGACY_BRIDGE = re.compile(
     r"window\s*(?:\.|\[\s*['\"])cowork\b",
     re.IGNORECASE,
 )
+# The one stylesheet a page may load: the OS design system's Geist fonts, which
+# Claude artifacts allow. Offline, the page falls back to the system face.
+OS_FONTS_URL = "https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap"
 _CSS_URL = re.compile(r"url\s*\((.*?)\)", re.IGNORECASE | re.DOTALL)
 
 
@@ -95,7 +98,8 @@ class _HostedHTMLGuard(HTMLParser):
             self.in_style += 1
         elif tag == "link":
             rels = set(values.get("rel", "").lower().split())
-            if rels & self._LINK_RELS and values.get("href", "").strip():
+            href = values.get("href", "").strip()
+            if rels & self._LINK_RELS and href and href != OS_FONTS_URL:
                 raise ValueError("%s contains an external style or preload" % self.name)
         for attribute in self._RESOURCE_ATTRS.get(tag, ()):
             target = values.get(attribute, "").strip().lower()

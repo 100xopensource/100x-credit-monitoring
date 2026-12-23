@@ -73,6 +73,23 @@ alters a computed figure.
 `<borrower root>/_model/`, verify the copies, then update the path. Leave historical runs and every
 analyst setting unchanged.
 
+**Updating an existing borrower: backfill the deal record's facility block too.** An existing
+`deal-context.json` may predate fields the Key terms card now prints. Read it against the current
+template's `static.facility` and, without re-interviewing:
+1. Add each facility field it lacks (borrowers, lenders_and_agent, amortization, pik_rate,
+   prepayment, ecf_sweep, borrowing_base and any other), read from the documents on file, in one of
+   the three states in Part B.
+2. Add `term_sources` for every term the card prints: each document that states it, with kind,
+   date, value and place. A value read from the IC memo or a closing workbook cites that file.
+3. Replace a `"None."` or "None disclosed" that no executed document states with
+   `"not stated in the documents on file"`, move an estimate written into a term field into an
+   `estimate` term source with its basis (the field then reads not stated), mark the parts of a
+   term that layer with `component`, and replace a label no document uses with the documents' own
+   words.
+4. Add `term_source_precedence` to borrower-config.json when it is missing, asking the analyst once.
+Leave every analyst-written interpretive field (thesis, our view, carry-forward) as it is, and
+`json.load` the file back after the write.
+
 ### A-1. Identify the company only when none was named
 
 The source may contain one or multiple companies. After the source folder is approved, list only its
@@ -187,6 +204,25 @@ setup hunting through the wrong folders.
    denominator. Liabilities are never collateral; include inventory only if the borrower has it. Write
    it to `collateral_map_path`; the report's Collateral metrics box reads it. This needs covenant-setup's
    parse of those security provisions first; on a standalone run, run covenant-setup first.
+4d. **RECORD WHERE THE MONTHLY DETAIL FILES SIT — `detail_files`, facts only, never a share.** The
+   memo's Company card shows each customer's, end market's and service line's share of the month, and
+   the run works every share out from the borrower's own files each month. Setup's job is to say where
+   those files are and how to read them; it never types a percentage. Open the reporting folder for the
+   latest month and one archive month and look for (a) a CUSTOMER-LEVEL file — receivables (an AR
+   detail or aging that names each customer) or revenue by customer — and (b) a LINE-LEVEL revenue file
+   — revenue by project, service line or channel. For each one found, fill the matching block of
+   `config/borrower-config.template.json` → `detail_files`: `file_paths` (the file's place as a pattern,
+   `{YYYY-MM}`, `{YYYY}`, `{MM}`, `{Month}` or `{Mon}` standing for the month; list a second pattern
+   when the latest month's file is named differently from the archive months'), `sheet`, the header
+   text of the name and amount columns exactly as the file prints them (and, for revenue lines, the
+   group column; for customers, the status column with `ok_statuses`, the statuses that mean in good
+   standing — ask the analyst when the file's words do not make it obvious), the label of the file's own total row (`total_row_label`, so it is skipped),
+   and `measure` (receivables or revenue). An aging that reports bucket totals with no named
+   counterparty is not a customer-level file: leave `customers` out. A borrower that sends neither file
+   gets no block, and the card says the shares are not reported by the borrower.
+   Reuse what is already located: the A/R file ap-ar-aging reads each month is usually the
+   customer-level file, and a sales-by-channel or project file the model build reads is the line-level
+   one.
 5. Set `modules[]` — the analysis modules to run for THIS deal (covenant-compliance, budget-vs-actual,
    ap-ar-aging, three-statement-analysis, revenue-quality, …). Modules are OPT-IN and INPUT-GATED: a
    module runs only if it is listed AND its inputs exist; otherwise the monitor omits that section and
@@ -237,8 +273,55 @@ setup hunting through the wrong folders.
 ## Part B — deal-context.json (interpretive)  ← the part that generalizes across deals
 1. AUTO-DRAFT the factual `static` block from the borrower's OWN documents (borrower-agnostic sources):
    - **`facility` economics** ← executed loan docs (promissory note, loan/credit agreement, fee letter,
-     disbursement letter): commitment, funded, draw type, rate (index + margin, cash/PIK), OID, fees,
-     warrant/equity kicker, security, maturity. Cite the document each figure came from.
+     disbursement letter): commitment, funded, draw type, borrowers, lenders and agent, the cash rate
+     (index + margin + floor + grid), the PIK rate **in its own field**, amortization, OID, fees,
+     prepayment, ECF sweep, warrant/equity kicker, security, borrowing base, maturity. Cite the
+     document each figure came from.
+     **FILL EVERY FIELD OF THE TEMPLATE'S `facility` BLOCK.** The memo's Key terms card prints one
+     row per field, and a blank field prints "not on file in the deal file". Each field takes one of
+     three states:
+     1. **A stated value**, read from a document on file, with its term source.
+     2. **`"None."`**, only when an EXECUTED document says the deal has no such term (an agreement
+        clause that the loan may be prepaid at par, a fee letter that charges no OID). Cite that
+        document in `term_sources`, quoting the line. The memo prints "None." only with an executed
+        source behind it.
+     3. **`"not stated in the documents on file"`** in every other case: the documents you can read
+        do not state the term. Silence is not "None": a one-page excerpt or an IC memo that never
+        mentions PIK does not show the deal has no PIK. Write no term source for it.
+     **Labels in the documents' own words.** `instrument`, `draw_structure` and every other label are
+     the words the documents use ("Senior Secured Credit Facility"), never a category you inferred
+     ("term loan") when no document says it.
+     **An estimate is never a term.** A figure you work out yourself (a rate from the model's cash
+     interest over the opening balance) goes in `term_sources` as `kind: "estimate"` with its
+     `basis` and the workbook it came from, and the field reads `"not stated in the documents on
+     file"` (state 3). The memo never prints an estimate as the row's value: the row says not
+     stated, and only its trace box shows the estimate, labelled as not a contractual term.
+     **When documents compete, the order of precedence picks the value.** List every document that
+     states the term in `term_sources` with its `kind` and `dated`, and write the TOP-RANKED one's
+     value into the field. The default order, highest first: a later executed amendment, waiver or
+     consent (`amendment`; the latest wins); a separate executed agreement on that subject
+     (`separate_agreement`: a guaranty and security or suretyship agreement for collateral, a fee
+     letter for fees); the executed credit agreement; executed closing documents (funds flow,
+     sources and uses, closing capitalization); the IC memo, term sheet or management presentation
+     (`deal_memo`); your own estimate. Ask the analyst once whether the fund ranks its documents
+     differently. Write the answer to borrower-config `term_source_precedence` as a list of kinds,
+     highest first: the default order when they keep it, so the record shows the order was asked.
+     The memo shows the top source, lists the rest in the row's box and flags any that disagree.
+     **Precedence decides only between documents that state the same thing.** When documents
+     state different parts of a term that layer rather than conflict (the fee letter names the fee
+     types and keeps the amounts confidential; Sources and Uses states the closing fees paid; the
+     agreement's PIK and a fee letter's added agent PIK), give each source a `component` naming
+     its part and write the field with every part. A higher-ranked document that is silent on a
+     part does not outrank a lower one's figure for it.
+     **The PIK rate goes in `pik_rate`, not inside `interest_rate`.** Name each part with the
+     document that sets it, then the combined rate: a fee letter's PIK can add to the agreement's
+     own rather than replace it. A PIK that accrues only on a condition states the condition; that
+     is not "none".
+     **Record where each term was read in `static.facility.term_sources`**, as its template note says:
+     every document that states the term, each with its kind, date, what it says and its place
+     (page, clause and line, or sheet and cells). The memo ranks them by the fund's order of
+     precedence and cites each, so a term read from the IC memo or a closing workbook cites that
+     file, never the credit agreement.
      **The FEE LETTER is MANDATORY reading when present** — fee letters routinely carry ADDITIVE
      economics on top of the agreement (extra PIK to the agent, extra success/exit fees) that are not
      conflicts but layers; sourcing fee economics from an IC/UW memo instead of the executed fee letter
@@ -258,6 +341,14 @@ setup hunting through the wrong folders.
      not `internal-underwriting`. Where the memo is silent, leave that field a flagged draft rather than
      inventing it. This is the business context monthly-monitor reads to DIAGNOSE the financials — it is
      not restated in the memo each month.
+     **End markets name their customers, not their share.** For each `end_markets` entry, list in
+     `customers` every customer of that market exactly as the customer-level detail file
+     (`detail_files.customers`) prints the name, and leave `exposure` qualitative — the run works out
+     each market's share every month. Then CHECK that every customer of the latest month's file is in
+     exactly one market:
+     `python ${CLAUDE_PLUGIN_ROOT}/skills/render-memo/references/detail_shares.py check --borrower-config "<borrower-config.json>" --deal-context "<deal-context.json>" --period <YYYY-MM>`.
+     It exits 1 and names each customer no market lists and each one two markets list. Settle each
+     with the analyst; a customer left out prints on the card under "Not assigned to a segment".
      If `ic_uw_memo_path` is blank, check the `credit_agreement_path` folder root — executed/final docs
      are saved together — and confirm; still not found, leave the block a flagged draft rather than
      falling back to the borrower's CIM / marketing deck.
@@ -349,13 +440,15 @@ setup hunting through the wrong folders.
   inside the reporting/deal folder; the four required inputs (reporting / credit agreement / IC-UW memo /
   budget) pinned, with the budget tab; the optional compliance-certificate folder choice recorded (blank
   means use reporting); budget-map.json written and verified against one known month;
-  collateral-map.json written; `modules[]` set; **`model.scale` + `model.currency` read off the workbook
+  collateral-map.json written; `detail_files` recorded for each customer-level and line-level
+  detail file the borrower sends (or left out, when it sends none); `modules[]` set; **`model.scale` + `model.currency` read off the workbook
   and checked against one figure with the analyst**; line-read floor decided and stated to the analyst;
   every path written as `source:` or `store:` and every A1 input as `source:`, with step 8's check
   passing; the canonical model path is under the stable `_model/`
   workspace rather than `.record/current`; borrower registered.
-- deal-context.json valid JSON: **`ebitda_addbacks` built with the analyst, every candidate given a treatment and a reason (blank is not a default)**; `facility` with per-figure sources; `business_profile` with per-field
-  sources and source_tier stamps (silent fields flagged drafts); `credit_thesis` + `key_risks_at_uw`
+- deal-context.json valid JSON: **`ebitda_addbacks` built with the analyst, every candidate given a treatment and a reason (blank is not a default)**; **`facility` with EVERY field filled in one of its three states (a stated value; `"None."` only with an executed document saying so; `"not stated in the documents on file"`), labels in the documents' own words, estimates marked `kind: "estimate"` with their basis, `term_sources` recording every document that states each printed term with its kind, date, value and place, the field holding the top-ranked value, borrower-config `term_source_precedence` written, and `pik_rate` carrying its own parts rather than folded into `interest_rate`**; `business_profile` with per-field
+  sources and source_tier stamps (silent fields flagged drafts), each end market's `customers`
+  listed and `detail_shares.py check` passing; `credit_thesis` + `key_risks_at_uw`
   from the IC memo (or flagged absent), **every pillar read back to the analyst in the memo's own
   words before it was given a status**; `archetype` proposed with its provenance; `deal_team` scored
   against the book, confirmed by the analyst and stamped (empty is a valid answer); `our_view`

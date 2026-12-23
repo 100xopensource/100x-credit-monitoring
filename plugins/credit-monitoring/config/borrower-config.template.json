@@ -33,12 +33,36 @@
     "revenue-quality"
   ],
   "_modules_comment": "Analysis modules to run for THIS borrower. Opt-in and input-gated: a listed module runs only if its inputs exist; otherwise monthly-monitor omits and FLAGS that section (never fails). Drop ap-ar-aging for deals without aging; drop revenue-quality for non-recurring-revenue borrowers; add others (e.g. borrowing-base) as built.",
+  "_term_source_precedence_comment": "OPTIONAL. The fund's order of precedence when several documents state the same facility term (deal-context static.facility.term_sources), highest first. Leave it out to use the default: amendment (a later executed amendment, waiver or consent), separate_agreement (a separate executed agreement on that subject: a guaranty and security or suretyship agreement for collateral, a fee letter for fees), credit_agreement, closing_document (funds flow, sources and uses, closing capitalization), deal_memo (IC memo, term sheet, management presentation), estimate (setup's own). A kind left out ranks after the ones listed, in that default order. The Key terms row shows the top-ranked document and its box lists the others, flagging any that disagree.",
+  "term_source_precedence": ["amendment", "separate_agreement", "credit_agreement", "closing_document", "deal_memo", "estimate"],
   "module_inputs": {
     "_covenant_compliance_comment": "The covenant subagent finds the period's compliance certificate under paths.compliance_certificate_folder when configured, otherwise under paths.reporting_packages_folder. It TRANSCRIBES the stated actuals off it (guided by each covenant's cert_ref in covenant-spec.json) into _monitor/certified-values-<YYYY-MM>.json and passes that to the engine via --certified; the engine reports certified and model columns side by side, each with status + headroom. Certificate missing that month -> engine runs without it and the memo flags 'certificate not delivered'. Folder and file names vary by deal, so read recursively rather than matching one naming pattern.",
     "revenue-quality": {
       "basis_break_note": ""
     },
     "_comment": "Per-module settings. The monthly input FILES are not configured here: for each run the agent opens the borrower's reporting folder for the period, sees which file is which, and passes the paths to the engine (revenue-quality takes --retention-file / --deferred-revenue-file / --certificate-file; ap-ar-aging takes --ar-latest / --ap-latest). revenue-quality: SaaS/recurring-revenue borrowers only; set basis_break_note when an acquisition changes the reporting basis so retention math separates acquired ARR from organic."
+  },
+  "detail_files": {
+    "_comment": "OPTIONAL. Where each month's customer-level and line-level detail files sit, and how to read them, so the memo's Company card can show each customer's, end market's and service line's share of the month. Setup records FACTS about the files here, never a share: the run reads the month's file and works every share out itself. The one exception to module_inputs._comment's rule that monthly files are not configured, because the memo reads these without an agent choosing the file. Leave a block out when the borrower sends no such file; the card then says the share is not reported by the borrower. file_paths: one or more patterns, tried in order, written source:<path> with {YYYY-MM}, {YYYY}, {MM}, {Month} (June) or {Mon} (Jun) for the month -- list both shapes when the latest month is named differently from the archive months. sheet: the tab. name_column / amount_column: the header text of the name and amount columns, as the file prints it. status_column (optional, customers only) and ok_statuses: the statuses that mean in good standing; any other status is tinted on the card. group_column (revenue_lines only, optional): the service line or channel each line belongs to. total_row_label (optional): the name-column text of the file's own total row, which is skipped. measure: what the amounts are, receivables or revenue. A name that appears on several rows (one row per invoice or claim) is added up into one line.",
+    "customers": {
+      "measure": "receivables",
+      "file_paths": ["source:<borrower folder>/<reporting folder>/{YYYY-MM}/<AR detail file>.xlsx"],
+      "sheet": "<AR detail tab>",
+      "name_column": "Customer",
+      "amount_column": "Total",
+      "status_column": "Status",
+      "ok_statuses": ["Current"],
+      "total_row_label": "<label of the file's total row, e.g. AR total>"
+    },
+    "revenue_lines": {
+      "measure": "revenue",
+      "file_paths": ["source:<borrower folder>/<reporting folder>/{YYYY-MM}/<project or channel revenue file>.xlsx"],
+      "sheet": "<revenue detail tab>",
+      "name_column": "<Project | Channel>",
+      "amount_column": "Revenue",
+      "group_column": "<Service line, or leave out>",
+      "total_row_label": "<label of the file's total row>"
+    }
   },
   "model": {
     "entity": "consolidated",
@@ -171,6 +195,6 @@
   "shared_definitions": {
     "_comment": "Compute ONCE; every module reads the same. Source the definition from the credit agreement via covenant-setup.",
     "ebitda_definition_ref": "covenant-spec.json#/definitions/EBITDA",
-    "_statement_cash_after_debt_service_ref_note": "Optional statement_cash_after_debt_service_ref points to an existing covenant-spec.json#/definitions/<name> flow definition with compute.model_line binding the declared guarded cash-after-debt-service formula. Omit without that definition; the statement displays unavailable, never guesses cash payments. This display measure does not replace engine free_cash_flow."
+    "_statement_cash_after_debt_service_ref_note": "Optional statement_cash_after_debt_service_ref points to an existing covenant-spec.json#/definitions/<name> flow definition with compute.model_line binding the declared guarded cash-after-debt-service formula. Omit without that definition; the statement then leaves its cash-after-debt-service lines out and says so under the table, never guesses cash payments. This display measure does not replace engine free_cash_flow."
   }
 }
