@@ -3,6 +3,7 @@
 Stored signs are authoritative; missing parts never establish complete coverage.
 Unplaced rows stay visible. No financial values or engine identities are changed.
 """
+import datetime
 import json
 import os
 import re
@@ -42,6 +43,46 @@ def coverage(parts, total, months, tol):
             'proven': bool(supported) and not mismatch}
 
 
+def _month_number(label):
+    try:
+        day = datetime.datetime.strptime(str(label), '%b %Y')
+    except ValueError:
+        return None
+    return day.year * 12 + day.month
+
+
+def months_said(months, shown):
+    """Months as a reader says them: up to three by name, a longer run by its ends.
+
+    A run says "every month shown" only when it is every column the table prints,
+    and "every month" only when no calendar month between its ends is missing.
+    Anything else names how many of the columns shown it is, so a summary never
+    covers a month the list did not.
+    """
+    months = list(months)
+    if len(months) <= 3:
+        return (', '.join(months[:-1]) + ' and ' + months[-1]) if len(months) > 1 else ''.join(months)
+    ends = months[0] + ' to ' + months[-1]
+    if months == list(shown):
+        return 'every month shown, ' + ends
+    numbers = [_month_number(month) for month in months]
+    if None not in numbers and numbers == list(range(numbers[0], numbers[0] + len(numbers))):
+        return 'every month from ' + ends
+    return str(len(months)) + ' of the ' + str(len(shown)) + ' months shown, ' + ends
+
+
+def coverage_words(proof, shown):
+    """What a proven total's detail rows show, in one or more reader sentences."""
+    words = 'The lines under it add up to it in ' + months_said(proof['supported_months'], shown) + '.'
+    if proof.get('partial_months'):
+        words += (' In ' + months_said(proof['partial_months'], shown)
+                  + ' some lines under it are blank; the others add up to it.')
+    if proof.get('unsupported_months'):
+        words += (' In ' + months_said(proof['unsupported_months'], shown)
+                  + ' there is nothing to check, because it or every line under it is blank.')
+    return words
+
+
 def assign(rows, sheet, cfg, months, tol, core=None):
     core = load_core() if core is None else core
     lines = (core.get('statement_lines') or {}).get(sheet) or []
@@ -71,7 +112,7 @@ def assign(rows, sheet, cfg, months, tol, core=None):
                 row['role'], row['group'] = 'standard', key
                 row['standard_label'] = line['label']
                 if not row.get('computed') and row['label'] != line['label']:
-                    row['method'] += ' Standard line from model row "' + row['model_row_label'] + '".'
+                    row['method'] += ' The borrower\'s statement calls this line "' + row['model_row_label'] + '".'
                     row['label'] = line['label']
                 taken[id(row)] = key
     for index, total in enumerate(rows):
@@ -90,9 +131,7 @@ def assign(rows, sheet, cfg, months, tol, core=None):
             proof = coverage(run, total, months, tol) if run and not clipped else {'proven': False}
             if proof['proven']:
                 total['fold_coverage'] = proof
-                total['method'] += (' Detail foots in ' + ', '.join(proof['supported_months']) + '.'
-                    + (' Partial detail: ' + ', '.join(proof['partial_months']) + '.' if proof['partial_months'] else '')
-                    + (' No complete breakdown: ' + ', '.join(proof['unsupported_months']) + '.' if proof['unsupported_months'] else ''))
+                total['method'] += ' ' + coverage_words(proof, months)
                 for child in run:
                     child['role'], child['group'] = 'child', total['group']
                 break

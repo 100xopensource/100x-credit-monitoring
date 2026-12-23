@@ -717,6 +717,36 @@ def store_link(url_base, path_in_store):
             + "&parent=" + quote(parent, safe=""))
 
 
+def place_link(url, page=None, sheet=None, cells=None):
+    """A `store_link` address that opens the file at the place a figure was read.
+
+      a PDF (the `:b:` viewer)       ...pdf?web=1#page=<page>
+      a workbook (the `:x:` viewer)  ...xlsx?web=1&activeCell='<sheet>'!<first cell>
+
+    `#page=` is the PDF open parameter browsers' PDF viewers honour, and
+    `activeCell` is the Excel for the web parameter that selects a cell. Neither
+    is documented for SharePoint's own viewers: a viewer that ignores one still
+    opens the file, so the link never gets worse. Any other address, or a place
+    that does not fit the file, is returned as it is.
+    """
+    if not url:
+        return url
+    base, _, _frag = str(url).partition("#")
+    if "/:b:/" in base:
+        try:
+            page = int(page)
+        except (TypeError, ValueError):
+            return url
+        return f"{base}#page={page}" if page >= 1 else url
+    if "/:x:/" in base and sheet and cells:
+        first = re.split(r"[:,\s]", str(cells).strip())[0]
+        if not re.fullmatch(r"\$?[A-Za-z]{1,3}\$?\d+", first or ""):
+            return url
+        target = "'" + str(sheet).replace("'", "''") + "'!" + first.replace("$", "")
+        return base + ("&" if "?" in base else "?") + "activeCell=" + quote(target, safe="")
+    return url
+
+
 def store_url(path, catalog=None):
     """A source path as the SharePoint address that opens the file, or None
     when it is in no known store.
@@ -1094,6 +1124,286 @@ def doc_location(ref):
             v = v.strip()
         out[k] = v
     return out
+
+
+# ---------------------------------------------------------------------------
+# Where each facility term was read, and which document wins
+#
+# Setup reads a deal's terms from many documents, not only the credit
+# agreement, and records each one under `static.facility.term_sources.<term>`:
+# a list of {document, kind, dated, value} plus the place in the document
+# (`term_source_place`). When several documents state the
+# same term they can disagree (an amendment moves the amortization; a separate
+# security agreement restates the collateral clause). The fund's order of
+# precedence picks the one the memo shows. Highest first:
+#
+#   amendment           a later executed amendment, waiver or consent
+#   separate_agreement  a separate executed agreement on that subject: a
+#                       guaranty and security or suretyship agreement for
+#                       collateral, a fee letter for fees
+#   credit_agreement    the executed credit agreement
+#   closing_document    executed closing documents: funds flow, sources and
+#                       uses, closing capitalization, funding request
+#   deal_memo           the IC memo, term sheet, management presentation
+#   estimate            setup's own estimate, with its basis
+#
+# A borrower can set its own order in borrower-config `term_source_precedence`
+# (a list of these kinds, highest first; a kind it leaves out ranks after the
+# ones it lists, in the default order). Within one kind, the later `dated`
+# document wins. A kind outside this list ranks last.
+# ---------------------------------------------------------------------------
+TERM_SOURCE_PRECEDENCE = ("amendment", "separate_agreement", "credit_agreement",
+                          "closing_document", "deal_memo", "estimate")
+
+# The kinds that are executed documents: only these can say a deal has no such
+# term ("None"). An IC memo's silence is not the agreement's.
+TERM_SOURCE_EXECUTED_KINDS = ("amendment", "separate_agreement", "credit_agreement",
+                              "closing_document")
+
+# What each kind is, in the words a memo reader sees.
+TERM_SOURCE_KIND_WORDS = {
+    "amendment": "a later executed amendment, waiver or consent",
+    "separate_agreement": "a separate executed agreement on this subject",
+    "credit_agreement": "the executed credit agreement",
+    "closing_document": "an executed closing document",
+    "deal_memo": "a deal memo or presentation",
+    "estimate": "setup's own estimate",
+}
+
+
+def not_on_file(path):
+    """True when the file's own folder can be read and the file is not in it.
+
+    A folder this run cannot see tells us nothing: a session given only the
+    month's reporting files holds no loan documents, so it keeps their links.
+    """
+    try:
+        full = resolve_path(path)
+    except ConfigError:
+        return False
+    return bool(full) and not os.path.exists(full) and os.path.isdir(os.path.dirname(full))
+
+
+def term_source_place(source):
+    """Where in its document one term source sits, as the fields a ref carries.
+
+    A PDF or Word document: `page` (its place in the file, the first page 1,
+    never the number printed on it), `section` (the clause as the document
+    numbers it) and `quote` (the line word for word). A workbook: `sheet` and
+    `cells` ("B5" or "A5:B5"). Anything else in the entry is not a place.
+    """
+    if not isinstance(source, dict):
+        return {}
+    place = doc_location(source)
+    for key in ("sheet", "cells"):
+        v = source.get(key)
+        if isinstance(v, str) and v.strip():
+            place[key] = v.strip()
+    return place
+
+
+def term_source_precedence(override=None):
+    """The order term sources rank in, highest first: a borrower's own order
+    (unknown kinds dropped) followed by the default kinds it leaves out."""
+    own = [k for k in (override if isinstance(override, (list, tuple)) else [])
+           if k in TERM_SOURCE_PRECEDENCE]
+    own = list(dict.fromkeys(own))
+    return own + [k for k in TERM_SOURCE_PRECEDENCE if k not in own]
+
+
+def term_sources(fac, key):
+    """The documents setup recorded for one facility term, as a list of dicts.
+
+    Accepts one entry or a list of them. Anything else -- a string, a number, a
+    list of names -- is no record at all, so a malformed deal record still
+    prints its card; `term_source_problems` names what was set aside so the
+    memo reports it.
+    """
+    table = (fac or {}).get("term_sources") if isinstance(fac, dict) else None
+    if not isinstance(table, dict) or not key:
+        return []
+    raw = table.get(key)
+    raw = [raw] if isinstance(raw, dict) else raw
+    if not isinstance(raw, list):
+        return []
+    return [s for s in raw if isinstance(s, dict) and s.get("document")]
+
+
+def _term_words(key):
+    """A facility key as the analyst reads it: "maturity_date" is "Maturity
+    date", "funded_usd" is "Funded"."""
+    words = str(key).removesuffix("_usd").replace("_", " ").strip()
+    return words[:1].upper() + words[1:]
+
+
+def term_source_problems(fac, precedence=None):
+    """What in the deal record's `term_sources`, or a borrower's
+    `term_source_precedence`, cannot be used, one line each, so the memo says
+    which citations it left out and why rather than dropping them unseen. The
+    lines reach the analyst, so they name terms and documents, never record
+    keys."""
+    out = []
+    if isinstance(precedence, (list, tuple)):
+        out += [f"the order of documents set for this borrower names {k!r}, which "
+                "is not a kind of document it ranks" for k in precedence
+                if k not in TERM_SOURCE_PRECEDENCE]
+    elif precedence is not None:
+        out.append("the order of documents set for this borrower is not a list of "
+                   "kinds of document, so the fund's default order was used")
+    table = fac.get("term_sources") if isinstance(fac, dict) else None
+    if table is None:
+        return out
+    if not isinstance(table, dict):
+        return out + ["the record of where terms were read is not set out term by term"]
+    for key, raw in table.items():
+        term = _term_words(key)
+        entries = [raw] if isinstance(raw, dict) else raw
+        if not isinstance(entries, list):
+            out.append(f"{term}: the record of where it was read names no document")
+            continue
+        for s in entries:
+            if not isinstance(s, dict):
+                out.append(f"{term}: one record of where it was read names no document")
+            elif not s.get("document"):
+                out.append(f"{term}: an entry names no document")
+            elif s.get("kind") not in TERM_SOURCE_PRECEDENCE:
+                name = str(s.get("document")).rsplit("/", 1)[-1]
+                out.append(f"{term}: {name} is recorded as a {s.get('kind')!r}, a kind "
+                           "of document the order does not rank, so it ranks last")
+    return out
+
+
+def rank_term_sources(sources, precedence=None):
+    """`sources` ordered by precedence, the one the memo shows first."""
+    order = term_source_precedence(precedence)
+
+    def rank(item):
+        i, s = item
+        kind = s.get("kind")
+        place = order.index(kind) if kind in order else len(order)
+        dated = str(s.get("dated") or "")
+        # Later first within a kind (ISO dates, so negate their characters);
+        # an undated document after the dated ones; then the order setup wrote.
+        # "2025-03" could be any day of March, so it sorts as March's start
+        # and a full date in that month ranks ahead of it.
+        full = dated + "-00" * ((10 - len(dated)) // 3) if dated else ""
+        return (place, not dated, tuple(-ord(c) for c in full), i)
+
+    return [s for _, s in sorted(enumerate(sources), key=rank)]
+
+
+_TERM_MONTHS = {m: i for i, names in enumerate(
+    (("january", "jan"), ("february", "feb"), ("march", "mar"), ("april", "apr"),
+     ("may",), ("june", "jun"), ("july", "jul"), ("august", "aug"),
+     ("september", "sep", "sept"), ("october", "oct"), ("november", "nov"),
+     ("december", "dec")), start=1) for m in names}
+_TERM_MONTH_RE = "(" + "|".join(sorted(_TERM_MONTHS, key=len, reverse=True)) + r")\.?"
+# A date as a document writes it, read to ISO so "June 30, 2029", "30 June 2029",
+# "06/30/2029" and "2029-06-30" are one date. Longest forms first.
+_TERM_DATES = (
+    (re.compile(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b"), lambda m: (m[1], m[2], m[3])),
+    (re.compile(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b"), lambda m: (m[3], m[1], m[2])),
+    (re.compile(_TERM_MONTH_RE + r"\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b", re.I),
+     lambda m: (m[3], _TERM_MONTHS[m[1].lower()], m[2])),
+    (re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)?\s+" + _TERM_MONTH_RE + r",?\s+(\d{4})\b", re.I),
+     lambda m: (m[3], _TERM_MONTHS[m[2].lower()], m[1])),
+    (re.compile(r"\b" + _TERM_MONTH_RE + r",?\s+(\d{4})\b", re.I),
+     lambda m: (m[2], _TERM_MONTHS[m[1].lower()], None)),
+    (re.compile(r"\b(\d{4})-(\d{1,2})\b"), lambda m: (m[1], m[2], None)),
+)
+_TERM_NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
+# Words that change what a term means. Where both documents name one of a kind,
+# they must name the same one; a document that names none of a kind says
+# nothing that conflicts. Each phrase reads to one word, longest first.
+_TERM_MEANING = {
+    "rate index": {"term sofr": "sofr", "daily sofr": "sofr", "sofr": "sofr",
+                   "libor": "libor", "euribor": "euribor", "sonia": "sonia",
+                   "prime": "prime", "base rate": "base", "alternate base rate": "base",
+                   "abr": "base", "federal funds": "fed funds", "fed funds": "fed funds",
+                   "fixed": "fixed"},
+    "instrument": {"delayed draw term loan": "ddtl", "delayed-draw term loan": "ddtl",
+                   "ddtl": "ddtl", "term loan": "term loan", "revolving": "revolver",
+                   "revolver": "revolver", "letter of credit": "letter of credit",
+                   "bridge": "bridge", "unitranche": "unitranche", "notes": "notes",
+                   "note": "notes", "bond": "bond", "abl": "abl"},
+    "fee type": {"original issue discount": "oid", "oid": "oid", "exit": "exit",
+                 "upfront": "upfront", "closing": "closing", "commitment": "commitment",
+                 "unused": "unused", "agency": "agency", "origination": "origination",
+                 "structuring": "structuring", "ticking": "ticking",
+                 "make-whole": "make-whole", "make whole": "make-whole",
+                 "prepayment": "prepayment", "amendment": "amendment",
+                 "monitoring": "monitoring", "success": "success"},
+    "period": {"per annum": "year", "annually": "year", "annual": "year",
+               "a year": "year", "per year": "year", "yearly": "year",
+               "quarterly": "quarter", "a quarter": "quarter", "per quarter": "quarter",
+               "monthly": "month", "a month": "month", "per month": "month",
+               "weekly": "week", "a week": "week", "daily": "day", "a day": "day"},
+}
+
+
+def _term_reading(value):
+    """A term as two parts: its dates and figures in the order written, and the
+    meaning words of each kind it names."""
+    text = str(value)
+    found = []
+    for pattern, parts in _TERM_DATES:
+        def iso(m):
+            y, mo, d = parts(m)
+            try:
+                y, mo = int(y), int(mo)
+                stamp = f"{y:04d}-{mo:02d}" + (f"-{int(d):02d}" if d else "")
+            except (TypeError, ValueError):
+                return m[0]
+            if not 1 <= mo <= 12:
+                return m[0]
+            found.append((m.start(), stamp))
+            return " " * len(m[0])
+        text = pattern.sub(iso, text)
+    found += [(m.start(), round(float(m[0].replace(",", "")), 4))
+              for m in _TERM_NUMBER.finditer(text)]
+    seq = [v for _, v in sorted(found, key=lambda x: x[0])]
+    words = " " + " ".join(re.sub(r"[^a-z\- ]+", " ", text.lower()).split()) + " "
+    meaning = {}
+    for kind, phrases in _TERM_MEANING.items():
+        named = set()
+        for phrase in sorted(phrases, key=len, reverse=True):
+            if f" {phrase} " in words:
+                named.add(phrases[phrase])
+                words = words.replace(f" {phrase} ", " ")
+        if named:
+            meaning[kind] = named
+    return seq, meaning
+
+
+def same_term_value(a, b):
+    """True when two documents state the same thing.
+
+    - Two bare figures: equal within half a cent.
+    - Otherwise their dates and figures, read in order, are the same, with a date
+      read to ISO however it is written ("June 30, 2029" is 2029-06-30) and an
+      amount whatever its commas and decimals ("$12,000,000.00" is 12000000).
+      Order counts: "1% / 2% / 3%" is not "3% / 2% / 1%".
+    - And for each kind of meaning word (rate index, instrument, fee type,
+      period) that both name, they name the same one: "SOFR + 5.00%" is not
+      "Prime + 5.00%". A document that names none of a kind does not contradict
+      one that does, so the other words around a figure may differ
+      ("sponsor equity is $12,000,000.00" and "Sponsor equity 12000000").
+    - With no figures, dates or meaning words on either side, the words
+      themselves, once case, spacing and punctuation are set aside.
+    """
+    na, nb = safe_float(a), safe_float(b)
+    if na is not None and nb is not None:
+        return abs(na - nb) < 0.005
+    seq_a, mean_a = _term_reading(a)
+    seq_b, mean_b = _term_reading(b)
+    if seq_a or seq_b or mean_a or mean_b:
+        return seq_a == seq_b and all(mean_a[k] == mean_b[k]
+                                      for k in mean_a.keys() & mean_b.keys())
+
+    def words(v):
+        return " ".join(re.sub(r"[^0-9a-z%.]+", " ", str(v).lower()).split()).strip(" .")
+
+    return words(a) == words(b)
 
 
 def model_source_map(model_path):

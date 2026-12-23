@@ -28,7 +28,8 @@
      SNAP_PERFORMANCE_TEASER       payload  YTD net revenue vs prior year
      PERF_DATA                     payload  performance_views as the #perf-data JSON island
      SNAP_COLLATERAL_TEASER        payload  the senior hard-asset coverage ratio
-     SNAP_COLLATERAL               payload  coverage chips + the pledged-component table
+     SNAP_KPIS                     payload  KPI tiles: YTD net revenue vs prior year, the cash component, each coverage cut
+     SNAP_COLLATERAL               payload  the pledged-component table
      COLLATERAL_READ               prose    why nominal coverage over/understates recovery; what the credit is underwritten on; what is excluded
      SUMMARY_UPDATE_LABEL          payload  "Monthly update", or "Quarterly update" when the period closes a calendar quarter
      SUMMARY_UPDATE                prose    revenue + EBITDA vs Budget and prior year (period, then cumulative), then the driver — 2–5 sentences
@@ -38,21 +39,28 @@
      SUMMARY_OUTLOOK               prose    forward indicators on file, the governing question for the credit, the open asks
      TREND_RANGE                   payload  the heading suffix, e.g. (Dec 2024 – Jun 2026)
      TREND_DATA                    payload  the #trend-data island: months, lead months, series, yoy, adj_ebitda, adj_formula, event_ebitda, ebitda_formula, notes, basis_break_index, amendments, events
-     TREND_CAPTION                 payload  the caption's source line, srclink to the model, behind the Show sources toggle
+     TREND_CAPTION                 payload  the sources line under the chart, srclink to the model, with the method as a facts list behind (i)
      TREND_LEAD                    payload  where the model starts against the first advance, when the chart draws months before it; "" otherwise
      TREND_EVENTS                  payload  one hidden .tev block per event box: its figures traced, its terms and changes, its document
      -- Deal summary tab --------------------------------------------------------------
      DEAL_COMPANY_PROFILE          prose    one paragraph on what the company does and what drives its numbers, citing the underwriting memo once
-     DEAL_COMPANY_FACTS            payload  the two table.facttable bodies; absent value → "not on file in the deal file" (muted)
-     DEAL_TERMS                    payload  the two Key-terms tables + the financial-covenants summary row that deep-links to Covenants
+     COMPANY_BUSINESS_MODEL        prose    the Business model text beside the revenue table: how the company earns and bills, without repeating the table's figures
+     COMPANY_CUSTOMERS             prose    the Customers and end markets text beside the end-markets table: who buys and how concentrated, without repeating the bar's figures
+     DEAL_COMPANY_REVENUE          payload  the revenue-by-channel table card ($ and share for the month, traced to the detail file) and its sources line
+     DEAL_COMPANY_CONCENTRATION    payload  the top-five customer bar for the month; empty when the borrower sends no customer detail
+     DEAL_COMPANY_END_MARKETS      payload  the end-markets table card and its sources line
+     DEAL_COMPANY_OWNERSHIP        payload  the whole Ownership and structure section (heading, dl.facts, sources line), or "" when the record carries none
+     DEAL_COMPANY_MANAGEMENT       payload  the whole Management section (heading, officers table card, sources line), or "" when the record carries none
+     DEAL_TERMS                    payload  the one Key-terms table, ending with the financial-covenants summary row that deep-links to Covenants
      DEAL_TRANSACTION              prose    one paragraph, fixed house order: facility/structure → lenders/agent → use of proceeds → pro-forma leverage at close with its EBITDA basis → security
-     DEAL_TRANSACTION_GAPS         payload  the amber notice naming the elements no source carries, or ""
      DEAL_TRANSACTION_SOURCES      payload  the sources line
-     DEAL_SECURITY_ASOF            payload  the as-of suffix, e.g. · as of 6/30/2026
-     DEAL_SECURITY_TABLE           payload  the eight fixed columns and the holder + total rows
-     DEAL_SECURITY_SOURCING        prose    which document each holder row restates, why the split is undetermined, why cost is par, what stays an open request, where marks live
-     DEAL_CAPSTRUCTURE             payload  the capital-structure table; each "Pricing / notes" cell from keyed prose CAPSTRUCTURE_NOTES
-     DEAL_LEVERAGE_CONTEXT         prose    one closing coverage/leverage line, deep-linking Covenants
+     DEAL_SECURITY_FACTS           payload  the facts list: held at close, cost, any stated balance or mark, holder
+     DEAL_SECURITY_SOURCES         payload  the sources line
+     DEAL_CAP_BASIS                payload  the capital structure's basis line: the period, deduced from the balance sheet and the executed documents
+     DEAL_LEVERAGE_CONTEXT         prose    the debt and leverage read beside the claims card: what the funded debt is, the leverage path against its maximum, any new debt or amendment
+     DEAL_CAP_SPONSOR              payload  one line on the sponsor's equity at closing and its uses, from static.sponsor_equity_at_close; "" when the record has none
+     DEAL_CAPSTRUCTURE             payload  the "Claims on the company" card (Layer · Ranking · period · × EBITDA) and its sources line
+     DEAL_CAP_SECURITY             payload  the security package: Lien, Collateral, Account control, Documents from facility.security_package, else the security sentence
      -- Covenants tab -----------------------------------------------------------------
      COVENANT_STRIP_REPEAT         payload  byte-identical to COVENANT_STRIP
      COVENANT_PREAMBLE             payload  agreement/amendment srclinks, the OR-logic sentence, the certificate signer and date
@@ -63,15 +71,18 @@
      COVENANT_HISTORY              payload  the collapsed matrix: row per financial covenant × column per test date, pass/at-risk/breach chips, n/e where not evaluable, per-covenant tally line
      COVENANT_FAROUT               payload  the "not tested within the next 12 months" table, or the fallback sentence when there are none
      -- Financial performance tab -----------------------------------------------------
-     IS_BASIS                      payload  displayed window, analysis basis, unit, source
+     IS_BASIS                      payload  the grey line under the heading: months shown, summary columns, unit
+     IS_SOURCES                    payload  the sources line that closes the review
      IS_TABLE                      payload  the income statement table (trailing 5 + YTD)
      IS_OBSERVATIONS               prose    4–6 <li> reading the YTD path
      REVENUE_QUALITY               payload  the ARR/retention block, or "" when the module did not run
      REVENUE_QUALITY_NOTES         prose    2–3 bullets on retention, growth composition, what the YTD path confirms — "" renders nothing
-     CF_BASIS                      payload  as IS_BASIS, plus the derived-indirect statement
+     CF_BASIS                      payload  as IS_BASIS
+     CF_SOURCES                    payload  as IS_SOURCES
      CF_TABLE                      payload  the cash flow table
      CF_OBSERVATIONS               prose    3–5 <li>
      BS_BASIS                      payload  as IS_BASIS, period-end, no YTD
+     BS_SOURCES                    payload  as IS_SOURCES
      BS_TABLE                      payload  the balance sheet table (no YTD column)
      BS_OBSERVATIONS               prose    4–6 <li>
      LIQUIDITY                     payload  the liquidity/runway traced figures
@@ -85,161 +96,812 @@
      DATA_QUALITY_NOTES            prose    the judgment notes: capitalization policy, unreconciled deltas, extraction limits
      OPEN_QUESTIONS                prose    the open questions from the deal notes, each naming who holds the answer — "" renders nothing
      FLAGS                         prose    numbered open items: bold title, this period's figures, the specific ask
-     FOOTER_SOURCES                payload  the per-deal clause inside the footer sources sentence
 
-     Three prose keys carry no token of their own — the renderer hands them to the producer
+     Two prose keys carry no token of their own — the renderer hands them to the producer
      that builds the table, keyed by the row's payload id: COVENANT_DELTAS (the Δ/note cell
-     in COVENANT_GRID), CAPSTRUCTURE_NOTES (the "Pricing / notes" cell in
-     DEAL_CAPSTRUCTURE), DOCUMENT_NOTES (the "What it is" cell in FILES_REGISTRY).
+     in COVENANT_GRID) and DOCUMENT_NOTES (the "What it is" cell in FILES_REGISTRY).
+     CAPSTRUCTURE_NOTES is retired: the capital structure card has no notes column, and a
+     prose file that still carries it renders without it.
 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{TITLE}}</title>
-<style>
-  :root{
-    /* Portfolio Monitor palette -- canonical source: docs/theme/tokens.css.
-       Near-white reading surface, indigo identity, dark chrome band. The
-       status trio is the original one and is 102 degrees or more off the
-       accent, so a covenant breach cannot read as a brand affordance. */
-    --paper:#FFFFFF; --wash:#F4F3F8; --panel:#FFFFFF; --card:#FFFFFF; --bg:#F6F6F6;
-    --ink:#222222; --ink-2:#3A3A3A; --muted:#5C5C5C; --faint:#8A8A8A;
-    --line:rgba(32,20,95,.11); --line-2:rgba(32,20,95,.18); --hair:rgba(32,20,95,.11);
-    --accent:#7B5CF5; --accent-ink:#5027F1;
-    --accent-soft:#EDE9FB; --accent-bright:#9A82F7;
-    --navy:#170B41; --dark-1:#100830; --dark-2:#170B41; --dark-3:#231363;
-    --dark-ink:#FAF6F5; --dark-ink-2:#CDC6DE;
-    --dark-ink-3:#B9AFCE; --dark-ink-4:#A49BBE;
-    --spot:#F4F3F8; --sel:#DAD2F9;
-    --green:#1f7a4d; --greenbg:#e9f3ed; --amber:#8a5d09; --amberbg:#f8efdc;
-    --red:#b23a2c; --redbg:#f8e9e6;
-    --shadow:0 1px 2px rgba(32,20,95,.06),0 1px 1px rgba(32,20,95,.04);
-  }
-  *{box-sizing:border-box}
-  html{scroll-behavior:smooth}
-  body{margin:0;
-    font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
-    color:var(--ink);background:var(--paper);line-height:1.55;font-size:15px;
-    -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
-  .wrap{max-width:1000px;margin:0 auto;padding:0 22px 64px}
-  b{font-weight:700}
+<link data-os-fonts rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap">
+<style data-os-css>
+/* os.css v0.1.2 - OS design system, copied in whole. Do not edit it here; change the design system and copy it in again. */
+/* ==========================================================================
+   OS design system - tokens
+   Base: shadcn/ui zinc, Geist + Geist Mono,
+   radius 8px, light and dark. Added: four status tones, indigo brand.
+   Dark mode follows the OS unless the page sets <html data-theme="light|dark">.
+   ========================================================================== */
+:root{
+  color-scheme:light;
+  /* shadcn zinc */
+  --background:#ffffff;--foreground:#09090b;
+  --card:#ffffff;--card-foreground:#09090b;
+  --popover:#ffffff;--popover-foreground:#09090b;
+  --primary:#18181b;--primary-foreground:#fafafa;
+  --secondary:#f4f4f5;--secondary-foreground:#18181b;
+  --muted:#f4f4f5;--muted-foreground:#71717a;
+  --accent:#f4f4f5;--accent-foreground:#18181b;   /* neutral hover surface, as in shadcn */
+  --border:#e4e4e7;--input:#e4e4e7;--border-strong:#d4d4d8;
+  --overlay:rgba(9,9,11,.4);
+  /* masthead (element 16): a dark band in both modes */
+  --masthead:#18181b;--masthead-foreground:#fafafa;--masthead-border:#18181b;
 
-  /* ---------- HEADER ---------- */
-  /* Compact indigo masthead: the dark brand band, wave at its foot, so the report reads
-     green at thumbnail scale, kept to the same tight padding as the white
-     pass -- no hero height, no decorative graphic. The tab bar directly below
-     carries its own pale-green fill and dark-green labels rather than this
-     block's navy, so the two never read as one oversized coloured band
-     (report-structure.md -> Header). */
-  header.top{position:relative;overflow:hidden;background:linear-gradient(150deg,var(--dark-1) 0%,var(--navy) 55%,var(--dark-3) 100%);color:var(--dark-ink);
-    margin:0 -22px 0;padding:20px 30px 40px 30px;border-radius:0}
-  header.top .wavebg{position:absolute;left:0;right:0;bottom:-2px;height:76px;opacity:.9;pointer-events:none}
-  header.top .wavebg svg{display:block;width:100%;height:100%}
-  .brand{position:relative;display:flex;align-items:flex-start;gap:18px}
-  .brandtext{min-width:0;padding-top:0}
-  header.top .eyebrow{font-size:11px;font-weight:700;
-    letter-spacing:.16em;text-transform:uppercase;color:var(--dark-ink-4);margin:0 0 8px}
-  header.top h1{margin:0 0 6px;font-size:21px;line-height:1.28;
-    font-weight:700;letter-spacing:-.01em;color:var(--dark-ink);max-width:56ch}
-  header.top .sub{opacity:1;color:var(--dark-ink-2);font-size:13px;letter-spacing:.01em;font-weight:400}
-  header.top .sub b{font-weight:700;color:var(--dark-ink)}
-  .pills{margin-top:12px;display:flex;flex-wrap:wrap;gap:8px}
-  .pill{display:inline-block;padding:4px 12px;border-radius:3px;font-size:11px;font-weight:700;
-    letter-spacing:.04em;text-transform:uppercase}
-  .pill.view{background:var(--accent-soft);color:var(--accent-ink);border:1px solid var(--line-2)}
-  .pill.watch{background:var(--amber);color:#fff}
+  /* brand: indigo #7B5CF5 for links, focus rings, selected tabs and toggles */
+  --brand:#7B5CF5;          /* rings, selected edges, chart accent */
+  --brand-ink:#6D4AEF;      /* link text and solid fills under white text (5.4:1 on white) */
+  --brand-foreground:#ffffff;
+  --brand-soft:#EDE9FB;     /* selected wash, traced cell */
+  --ring:var(--brand);
+  --link:var(--brand-ink);
+
+  /* status tones: pages name their own words (breach, Major, high...) and pick a tone */
+  --danger:#dc2626;--danger-soft:#fef2f2;
+  --warning:#b45309;--warning-soft:#fffbeb;
+  --success:#15803d;--success-soft:#f0fdf4;
+  --info:#0369a1;--info-soft:#f0f9ff;        /* "to confirm": drawn with a dashed edge */
+  --neutral:#71717a;--neutral-soft:#f4f4f5;  /* missing, not tested */
+  --destructive:var(--danger);--destructive-soft:var(--danger-soft);
+
+  /* charts (shadcn zinc) */
+  --chart-1:#e76e50;--chart-2:#2a9d90;--chart-3:#274754;--chart-4:#e8c468;--chart-5:#f4a462;
+  --chart-mono-1:#27272a;--chart-mono-2:#a1a1aa;--chart-grid:#e4e4e7;
+
+  /* file kinds */
+  --file-xlsx:#1d7044;--file-pdf:#c2362b;--file-docx:#2b5797;--file-csv:#0f766e;--file-pptx:#c2410c;
+
+  /* type */
+  --font:"Geist",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --text-xs:11px;--text-sm:12px;--text-base:14px;--text-md:15px;--text-lg:18px;--text-section:22px;--text-xl:24px;--text-fig:26px;--text-fig-lg:34px;
+
+  /* shape */
+  --radius:.5rem;                         /* 8px */
+  --radius-sm:calc(var(--radius) - 4px);  /* 4px: cells, chips in grids */
+  --radius-md:calc(var(--radius) - 2px);  /* 6px: buttons, inputs */
+  --radius-lg:calc(var(--radius) + 4px);  /* 12px: cards, tables, tiles */
+  --radius-pill:999px;
+  --shadow-sm:0 1px 2px rgba(0,0,0,.08);
+  --shadow-md:0 4px 12px rgba(0,0,0,.12);
+  --shadow-sheet:-8px 0 30px rgba(0,0,0,.12);
+
+  /* motion */
+  --ease:cubic-bezier(.2,0,0,1);--dur:150ms;
+
+  --chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+/* Dark: the OS setting, unless the page forces light */
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  color-scheme:dark;
+  --background:#09090b;--foreground:#fafafa;
+  --card:#0c0c0e;--card-foreground:#fafafa;
+  --popover:#0c0c0e;--popover-foreground:#fafafa;
+  --primary:#fafafa;--primary-foreground:#18181b;
+  --secondary:#27272a;--secondary-foreground:#fafafa;
+  --muted:#27272a;--muted-foreground:#a1a1aa;
+  --accent:#27272a;--accent-foreground:#fafafa;
+  --border:#27272a;--input:#27272a;--border-strong:#3f3f46;
+  --overlay:rgba(0,0,0,.6);
+  --masthead:#18181b;--masthead-foreground:#fafafa;--masthead-border:#3f3f46;
+  --brand:#9A82F7;--brand-ink:#A996F8;--brand-foreground:#0c0a1f;--brand-soft:#221a45;
+  --danger:#f87171;--danger-soft:#2a1213;
+  --warning:#fbbf24;--warning-soft:#271d07;
+  --success:#4ade80;--success-soft:#0b2414;
+  --info:#38bdf8;--info-soft:#082030;
+  --neutral:#a1a1aa;--neutral-soft:#27272a;
+  --chart-1:#2662d9;--chart-2:#2eb88a;--chart-3:#e88c30;--chart-4:#af57db;--chart-5:#e23670;
+  --chart-mono-1:#e4e4e7;--chart-mono-2:#71717a;--chart-grid:#27272a;
+  --file-xlsx:#4ade80;--file-pdf:#f87171;--file-docx:#60a5fa;--file-csv:#2dd4bf;--file-pptx:#fb923c;
+  --shadow-sm:0 1px 2px rgba(0,0,0,.4);--shadow-md:0 4px 12px rgba(0,0,0,.5);--shadow-sheet:-8px 0 30px rgba(0,0,0,.5);
+  --chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a1a1aa' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}}
+/* Dark: forced by the page's theme switch (same values as above) */
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --background:#09090b;--foreground:#fafafa;
+  --card:#0c0c0e;--card-foreground:#fafafa;
+  --popover:#0c0c0e;--popover-foreground:#fafafa;
+  --primary:#fafafa;--primary-foreground:#18181b;
+  --secondary:#27272a;--secondary-foreground:#fafafa;
+  --muted:#27272a;--muted-foreground:#a1a1aa;
+  --accent:#27272a;--accent-foreground:#fafafa;
+  --border:#27272a;--input:#27272a;--border-strong:#3f3f46;
+  --overlay:rgba(0,0,0,.6);
+  --masthead:#18181b;--masthead-foreground:#fafafa;--masthead-border:#3f3f46;
+  --brand:#9A82F7;--brand-ink:#A996F8;--brand-foreground:#0c0a1f;--brand-soft:#221a45;
+  --danger:#f87171;--danger-soft:#2a1213;
+  --warning:#fbbf24;--warning-soft:#271d07;
+  --success:#4ade80;--success-soft:#0b2414;
+  --info:#38bdf8;--info-soft:#082030;
+  --neutral:#a1a1aa;--neutral-soft:#27272a;
+  --chart-1:#2662d9;--chart-2:#2eb88a;--chart-3:#e88c30;--chart-4:#af57db;--chart-5:#e23670;
+  --chart-mono-1:#e4e4e7;--chart-mono-2:#71717a;--chart-grid:#27272a;
+  --file-xlsx:#4ade80;--file-pdf:#f87171;--file-docx:#60a5fa;--file-csv:#2dd4bf;--file-pptx:#fb923c;
+  --shadow-sm:0 1px 2px rgba(0,0,0,.4);--shadow-md:0 4px 12px rgba(0,0,0,.5);--shadow-sheet:-8px 0 30px rgba(0,0,0,.5);
+  --chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a1a1aa' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+/* ==========================================================================
+   OS design system - base and shadcn components
+   Class names follow shadcn's component names. No build step, no Tailwind.
+   ========================================================================== */
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--background);color:var(--foreground);font-family:var(--font);font-size:var(--text-base);line-height:1.5;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+img,svg{max-width:100%}
+h1,h2,h3,h4{margin:0;font-weight:600;letter-spacing:-.01em;line-height:1.25}
+h1{font-size:var(--text-xl);letter-spacing:-.02em}
+h2{font-size:var(--text-lg)}
+h2.section{font-size:var(--text-section);letter-spacing:-.02em}
+h3{font-size:var(--text-md)}
+h4{font-size:13px}
+p{margin:0}
+a{color:var(--link);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px;font-weight:500}
+a:hover{text-decoration-thickness:2px}
+code,kbd,pre,.mono{font-family:var(--mono);font-size:var(--text-sm)}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+::selection{background:var(--brand-soft)}
+[hidden]{display:none!important}
+.num,.tabular{font-variant-numeric:tabular-nums}
+.muted{color:var(--muted-foreground)}
+.small{font-size:13px}.xs{font-size:var(--text-sm)}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.stack{display:grid;gap:8px}
+.spacer{flex:1}
+.wrap{max-width:1200px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.fig{font-size:var(--text-fig);font-weight:600;letter-spacing:-.02em;line-height:1.15;font-variant-numeric:tabular-nums}
+.fig-lg{font-size:var(--text-fig-lg);font-weight:600;letter-spacing:-.02em;line-height:1.05;font-variant-numeric:tabular-nums}
+.fig-sm{font-size:20px;font-weight:600;letter-spacing:-.01em;line-height:1.15;font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* ---------- Button ---------- */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 14px;border-radius:var(--radius-md);border:1px solid transparent;background:var(--primary);color:var(--primary-foreground);font-weight:500;font-size:var(--text-base);white-space:nowrap;text-decoration:none;transition:background var(--dur) var(--ease),opacity var(--dur) var(--ease)}
+.btn:hover{opacity:.9}
+.btn.outline{background:var(--background);color:var(--foreground);border-color:var(--input)}
+.btn.outline:hover,.btn.ghost:hover{background:var(--accent);opacity:1}
+.btn.secondary{background:var(--secondary);color:var(--secondary-foreground)}
+.btn.ghost{background:transparent;color:var(--foreground)}
+.btn.destructive{background:var(--danger);color:#fff}
+.btn.brand{background:var(--brand-ink);color:var(--brand-foreground)}
+.btn.link{background:none;color:var(--link);padding:0;height:auto;text-decoration:underline;text-underline-offset:3px}
+.btn.sm{height:30px;padding:0 10px;font-size:13px}
+.btn.lg{height:40px;padding:0 20px}
+.btn.icon{width:36px;padding:0}
+.btn.icon.sm{width:30px}
+.btn:disabled,.btn[aria-disabled="true"]{opacity:.5;cursor:not-allowed}
+.btn:focus-visible{outline:none;border-color:var(--ring);box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 50%,transparent)}
+.btn svg{width:16px;height:16px;flex:none}
+
+/* ---------- Badge (neutral). Status badges are .pill (element 1) ---------- */
+.badge{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);border-radius:var(--radius-pill);padding:1px 8px;font-size:var(--text-sm);font-weight:500;line-height:20px;white-space:nowrap}
+.badge.solid{background:var(--primary);color:var(--primary-foreground);border-color:transparent}
+.badge.secondary{background:var(--secondary);border-color:transparent}
+.badge.brand{background:var(--brand-soft);color:var(--brand-ink);border-color:transparent}
+
+/* ---------- Card ---------- */
+.card{background:var(--card);color:var(--card-foreground);border:1px solid var(--border);border-radius:var(--radius-lg);min-width:0}
+.card-header{padding:20px 20px 0;display:grid;gap:2px}
+.card-header h3{font-size:var(--text-md)}
+.card-header p,.card-description{color:var(--muted-foreground);font-size:13px}
+.card-content{padding:16px 20px 20px}
+.card-footer{padding:0 20px 20px;display:flex;gap:8px;align-items:center}
+
+/* ---------- Tabs: segmented (default) and underline ---------- */
+.tabs{display:inline-flex;gap:2px;background:var(--muted);border-radius:var(--radius);padding:4px;max-width:100%;overflow-x:auto}
+.tabs>[role="tab"],.tabs>a,.tabs>button{border:0;background:none;padding:5px 12px;border-radius:var(--radius-md);color:var(--muted-foreground);font-weight:500;text-decoration:none;white-space:nowrap;display:inline-flex;gap:6px;align-items:center}
+.tabs>[aria-selected="true"]{background:var(--background);color:var(--brand-ink);box-shadow:var(--shadow-sm)}
+.tabs.underline{background:none;padding:0;gap:16px;border-bottom:1px solid var(--border);border-radius:0;display:flex}
+.tabs.underline>[role="tab"],.tabs.underline>a,.tabs.underline>button{padding:8px 0;border-radius:0}
+.tabs.underline>[aria-selected="true"]{background:none;box-shadow:inset 0 -2px 0 var(--brand)}
+.tabs .count{font-size:var(--text-xs);background:var(--danger);color:#fff;border-radius:var(--radius-pill);padding:0 6px;line-height:16px}
+
+/* ---------- Toggle group (segmented) ---------- */
+.seg{display:inline-flex;background:var(--muted);border-radius:var(--radius-md);padding:3px;gap:2px}
+.seg>button{border:0;background:none;height:28px;padding:0 10px;border-radius:calc(var(--radius) - 4px);color:var(--muted-foreground);font-weight:500;display:inline-flex;gap:6px;align-items:center}
+.seg>button[aria-pressed="true"]{background:var(--brand-ink);color:var(--brand-foreground)}
+
+/* ---------- Inputs ---------- */
+.input{height:36px;border:1px solid var(--input);border-radius:var(--radius-md);background:var(--background);padding:0 12px;min-width:0}
+.input::placeholder{color:var(--muted-foreground)}
+.input:focus-visible{outline:none;border-color:var(--ring);box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 50%,transparent)}
+textarea.input{height:auto;padding:8px 12px;width:100%;resize:vertical}
+select.input{-webkit-appearance:none;appearance:none;padding:0 32px 0 12px;background-image:var(--chevron);background-position:right 10px center;background-size:16px 16px;background-repeat:no-repeat}
+.label{font-size:13px;font-weight:500}
+.field{display:grid;gap:6px}
+.field .hint{font-size:var(--text-sm);color:var(--muted-foreground)}
+
+/* ---------- Switch ---------- */
+.switch{appearance:none;-webkit-appearance:none;width:36px;height:20px;border-radius:var(--radius-pill);background:var(--input);position:relative;margin:0;cursor:pointer;transition:background var(--dur) var(--ease)}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--background);box-shadow:var(--shadow-sm);transition:transform var(--dur) var(--ease)}
+.switch:checked{background:var(--brand-ink)}
+.switch:checked::after{transform:translateX(16px)}
+
+/* ---------- Table ---------- */
+.table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--card)}
+.table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.table th,.table td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--border);white-space:nowrap}
+.table th{font-weight:500;color:var(--muted-foreground);font-size:13px;height:40px}
+.table tbody tr:hover{background:color-mix(in srgb,var(--muted) 50%,transparent)}
+.table tbody tr:last-child td{border-bottom:0}
+.table .r{text-align:right}
+
+/* ---------- Breadcrumb ---------- */
+.crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--muted-foreground);font-size:var(--text-base);list-style:none;margin:0;padding:0}
+.crumbs li+li::before{content:"/";margin-right:6px;color:var(--border-strong)}
+.crumbs a{color:inherit;text-decoration:none;font-weight:400}
+.crumbs a:hover{color:var(--foreground)}
+.crumbs [aria-current="page"]{color:var(--foreground);font-weight:500}
+
+/* ---------- Alert (neutral). Tinted callouts are .callout (element 3) ---------- */
+.alert{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px;background:var(--card)}
+.alert>svg{grid-row:span 2;width:16px;height:16px;margin-top:2px}
+.alert b{font-weight:500}
+.alert p{color:var(--muted-foreground);font-size:13px}
+
+/* ---------- Tooltip and popover: a white bordered card ---------- */
+.popover{background:var(--popover);color:var(--popover-foreground);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-md);padding:10px 12px;font-size:var(--text-sm);display:grid;gap:4px;z-index:40}
+.tooltip{position:absolute;pointer-events:none;background:var(--popover);color:var(--popover-foreground);border:1px solid var(--border);border-radius:var(--radius-md);box-shadow:var(--shadow-md);padding:6px 10px;font-size:var(--text-sm);white-space:nowrap;z-index:40;font-variant-numeric:tabular-nums}
+
+/* ---------- Sheet and dialog ---------- */
+.overlay{position:fixed;inset:0;background:var(--overlay);z-index:50}
+.sheet{position:fixed;top:0;right:0;bottom:0;width:min(560px,100vw);background:var(--background);border-left:1px solid var(--border);z-index:51;overflow-y:auto;padding:calc(20px + env(safe-area-inset-top,0px)) max(20px,env(safe-area-inset-right,0px)) calc(32px + env(safe-area-inset-bottom,0px)) 20px;box-shadow:var(--shadow-sheet);animation:os-slide .2s var(--ease)}
+.sheet .close{position:absolute;top:calc(14px + env(safe-area-inset-top,0px));right:max(14px,env(safe-area-inset-right,0px))}
+.dialog{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(480px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;background:var(--background);border:1px solid var(--border);border-radius:var(--radius-lg);box-shadow:var(--shadow-md);padding:24px;z-index:51;display:grid;gap:12px}
+@keyframes os-slide{from{transform:translateX(24px);opacity:.6}}
+
+/* ---------- Toast ---------- */
+.toast{position:fixed;bottom:calc(20px + env(safe-area-inset-bottom,0px));right:max(20px,env(safe-area-inset-right,0px));background:var(--primary);color:var(--primary-foreground);padding:10px 14px;border-radius:var(--radius);font-weight:500;z-index:60;box-shadow:var(--shadow-md)}
+
+/* ---------- Progress, skeleton, separator, kbd, empty ---------- */
+.progress{height:6px;border-radius:var(--radius-pill);background:var(--muted);overflow:hidden}
+.progress>i{display:block;height:100%;border-radius:inherit;background:var(--primary)}
+.skeleton{background:var(--muted);border-radius:var(--radius-md);animation:os-pulse 1.6s ease-in-out infinite}
+@keyframes os-pulse{50%{opacity:.5}}
+.separator{height:1px;background:var(--border);border:0;margin:16px 0}
+kbd,.kbd{display:inline-flex;align-items:center;height:20px;padding:0 6px;border:1px solid var(--border);border-bottom-width:2px;border-radius:var(--radius-sm);background:var(--muted);font-size:var(--text-xs);color:var(--muted-foreground)}
+.empty{border:1px dashed var(--border);border-radius:var(--radius-lg);padding:32px 16px;text-align:center;color:var(--muted-foreground);display:grid;gap:8px;justify-items:center}
+
+/* ==========================================================================
+   OS design system - the 29 elements shadcn does not have
+   Numbered as on the options page. Status colour comes from data-tone:
+   danger | warning | success | info | neutral. Each page names its own words.
+   ========================================================================== */
+
+/* tone plumbing: any element with data-tone gets --tone and --tone-soft */
+[data-tone]{--tone:var(--neutral);--tone-soft:var(--neutral-soft)}
+[data-tone="danger"]{--tone:var(--danger);--tone-soft:var(--danger-soft)}
+[data-tone="warning"]{--tone:var(--warning);--tone-soft:var(--warning-soft)}
+[data-tone="success"]{--tone:var(--success);--tone-soft:var(--success-soft)}
+[data-tone="info"]{--tone:var(--info);--tone-soft:var(--info-soft)}
+
+/* 1. Status pill: glyph and word, never colour alone */
+.pill{display:inline-flex;align-items:center;gap:4px;border:1px solid transparent;border-radius:var(--radius-pill);padding:1px 8px;font-size:var(--text-sm);font-weight:500;line-height:20px;white-space:nowrap;background:var(--tone-soft,var(--neutral-soft));color:var(--tone,var(--neutral))}
+.pill::before{font-size:10px;line-height:1}
+.pill[data-tone="danger"]::before{content:"\25B2"}
+.pill[data-tone="warning"]::before{content:"\25B3"}
+.pill[data-tone="success"]::before{content:"\2713";font-size:12px}
+.pill[data-tone="info"]{border:1px dashed currentColor;background:transparent}
+.pill[data-tone="info"]::before{content:"?";font-weight:700;font-size:11px}
+.pill[data-tone="neutral"]::before{content:"\25CC";font-size:12px}
+.pill.lg{font-size:13px;padding:2px 10px}
+.pill.plain::before{content:none}
+
+/* 2. Delta: coloured by whether the change is good or bad for the credit, never by sign alone */
+.delta{display:inline-flex;align-items:baseline;gap:3px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--muted-foreground)}
+.delta.good{color:var(--success)}
+.delta.bad{color:var(--danger)}
+.delta .g{font-size:.75em}
+
+/* 3. Callout: warning and info tones (shadcn Alert has neither) */
+.callout{display:flex;gap:8px;align-items:flex-start;border:1px solid color-mix(in srgb,var(--tone) 25%,transparent);background:var(--tone-soft);color:var(--tone);border-radius:var(--radius);padding:8px 12px;font-weight:500;font-size:13px}
+.callout[data-tone="info"]{border-style:dashed;border-color:var(--info)}
+.callout>svg{flex:none;width:16px;height:16px;margin-top:1px}
+.callout .body{color:var(--foreground);font-weight:400}
+
+/* 4. Figure trace: click a number for its calculation and source */
+.trace{all:unset;cursor:pointer;font:inherit;color:inherit;text-decoration:underline dotted var(--muted-foreground);text-underline-offset:4px;text-decoration-thickness:1.5px;border-radius:3px;font-variant-numeric:tabular-nums}
+.trace:hover{background:var(--muted);text-decoration-color:var(--foreground)}
+.trace[aria-expanded="true"]{background:var(--brand-soft);text-decoration-color:var(--brand)}
+.trace:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+svg .trace,svg text.trace{text-decoration:underline dotted;cursor:pointer}
+.trace-pop{position:absolute;min-width:240px;max-width:min(360px,calc(100vw - 32px))}
+.trace-pop .kv{display:flex;justify-content:space-between;gap:16px;font-variant-numeric:tabular-nums}
+.trace-pop .kv b{font-weight:600}
+.trace-pop .kv.total{border-top:1px solid var(--border);padding-top:4px;margin-top:2px}
+.trace-pop .src{color:var(--muted-foreground);margin-top:4px;display:flex;gap:6px;align-items:center}
+
+/* 5. Status edge: a coloured left edge on a card or row */
+.edge{border:1px solid var(--border);border-left:4px solid var(--tone,var(--neutral));border-radius:var(--radius);padding:10px 14px;background:var(--card);display:flex;justify-content:space-between;align-items:center;gap:8px}
+.edge[data-tone="info"]{border-left-style:dashed}
+.edge.top{border-left-width:1px;border-left-style:solid;border-top:3px solid var(--tone,var(--neutral))}
+
+/* 6. App top bar: one header for every page */
+.topbar{position:sticky;top:env(safe-area-inset-top,0px);z-index:30;background:color-mix(in srgb,var(--background) 88%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:1px solid var(--border)}
+.topbar .wrap{display:flex;align-items:center;gap:12px;height:56px}
+.topbar .brand-mark{display:flex;align-items:center;gap:10px;font-weight:600;text-decoration:none;color:inherit}
+.topbar .brand-mark img{height:28px;width:auto}
+.topbar .vsep{width:1px;height:20px;background:var(--border)}
+.topbar .crumbs{font-size:var(--text-base)}
+.topbar .actions{margin-left:auto;display:flex;gap:6px;align-items:center}
+.logo-dark{display:none}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .logo-light{display:none}:root:not([data-theme="light"]) .logo-dark{display:block}}
+:root[data-theme="dark"] .logo-light{display:none}
+:root[data-theme="dark"] .logo-dark{display:block}
+.topbar.inline{position:static;border:1px solid var(--border);border-radius:var(--radius);backdrop-filter:none}
+.topbar.inline .wrap{height:44px;padding:0 12px}
+
+/* 7. KPI tile: one figure, its label and its limit */
+.kpi{border:1px solid var(--border);border-radius:var(--radius-lg);padding:16px 18px;background:var(--card);display:grid;gap:4px;min-width:0}
+.kpi .label{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;color:var(--muted-foreground);font-weight:500}
+.kpi .value{font-size:var(--text-fig);font-weight:600;letter-spacing:-.02em;line-height:1.2;font-variant-numeric:tabular-nums}
+.kpi .sub{font-size:var(--text-sm);color:var(--muted-foreground)}
+.kpis{display:grid;gap:16px;grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:900px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* 8. Clickable chart: bars whose values open on click */
+.bars{display:flex;align-items:flex-end;gap:12px;height:120px;border-bottom:1px solid var(--border);padding:0 4px}
+.bars>button{all:unset;cursor:pointer;flex:1;max-width:56px;background:var(--chart-mono-2);border-radius:var(--radius-sm) var(--radius-sm) 0 0;transition:background var(--dur) var(--ease)}
+.bars>button.current{background:var(--brand)}
+.bars>button:hover{filter:brightness(1.08)}
+.bars>button[aria-pressed="true"]{outline:2px solid var(--foreground);outline-offset:2px}
+.bars>button:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.bar-labels{display:flex;gap:12px;padding:4px 4px 0;font-size:var(--text-sm);color:var(--muted-foreground)}
+.bar-labels>span{flex:1;max-width:56px;text-align:center}
+.readline{font-size:13px;color:var(--muted-foreground);min-height:20px;font-variant-numeric:tabular-nums}
+.readline b{color:var(--foreground);font-weight:600}
+.chart{width:100%;height:auto;display:block}
+.chart text{fill:var(--muted-foreground);font-family:var(--font);font-size:11px}
+
+/* 9. Spreadsheet grid: sticky letters, row numbers and labels; a traced cell lights */
+.xl{border:1px solid var(--border);border-radius:var(--radius);overflow:auto;max-height:280px;background:var(--card)}
+.xl table{border-collapse:separate;border-spacing:0;font-size:var(--text-sm);font-variant-numeric:tabular-nums}
+.xl th,.xl td{border-right:1px solid var(--border);border-bottom:1px solid var(--border);padding:4px 8px;white-space:nowrap;background:var(--card)}
+.xl thead th{position:sticky;top:0;z-index:2;background:var(--muted);color:var(--muted-foreground);font-weight:500;text-align:center}
+.xl tbody th{position:sticky;left:0;z-index:1;width:36px;min-width:36px;background:var(--muted);color:var(--muted-foreground);font-weight:500;text-align:center}
+.xl thead th:first-child{left:0;z-index:3;width:36px;min-width:36px}
+.xl thead th.lbl{position:sticky;left:36px;z-index:3}
+.xl td{text-align:right}
+.xl td.lbl{position:sticky;left:36px;z-index:1;text-align:left;font-weight:500;box-shadow:1px 0 0 var(--border)}
+.xl td.neg{color:var(--danger)}
+.xl td.hit{background:var(--brand-soft);box-shadow:inset 0 0 0 2px var(--brand)}
+.xl tbody tr:hover td{background:color-mix(in srgb,var(--muted) 60%,var(--card))}
+.xl tbody tr:hover td.hit{background:var(--brand-soft)}
+
+/* 10. Data table: sort, sticky header, status stripe on each row */
+.datatable{border:1px solid var(--border);border-radius:var(--radius-lg);overflow:auto;max-height:420px;background:var(--card)}
+.datatable table{width:100%;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
+.datatable th,.datatable td{padding:10px 14px;border-bottom:1px solid var(--border);text-align:left;white-space:nowrap}
+.datatable thead th{position:sticky;top:0;z-index:1;background:var(--card);color:var(--muted-foreground);font-weight:500;font-size:13px;padding:0}
+.datatable thead th>button{all:unset;cursor:pointer;display:flex;gap:4px;align-items:center;width:100%;box-sizing:border-box;padding:10px 14px}
+.datatable thead th.r>button{justify-content:flex-end}
+.datatable thead th>button::after{content:"\2195";opacity:.4;font-size:11px}
+.datatable thead th[aria-sort="ascending"]>button::after{content:"\2191";opacity:1}
+.datatable thead th[aria-sort="descending"]>button::after{content:"\2193";opacity:1}
+.datatable thead th>button:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}
+.datatable .r{text-align:right}
+.datatable tbody tr:last-child td{border-bottom:0}
+.datatable tbody tr:hover td{background:color-mix(in srgb,var(--muted) 50%,var(--card))}
+.datatable tbody tr[data-tone] td:first-child{box-shadow:inset 3px 0 0 var(--tone)}
+
+/* 11. File-type chip */
+.file{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;border:1px solid var(--border);border-radius:var(--radius-pill);padding:3px 10px 3px 4px;font-size:var(--text-sm);background:var(--background);color:var(--foreground);text-decoration:none;font-weight:400}
+.file .ext{flex:none;font-size:9.5px;font-weight:700;letter-spacing:.04em;border-radius:var(--radius-pill);padding:1px 6px;color:#fff;background:var(--muted-foreground)}
+:root[data-theme="dark"] .file .ext{color:#09090b}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .file .ext{color:#09090b}}
+.file[data-kind="xlsx"] .ext{background:var(--file-xlsx)}
+.file[data-kind="pdf"] .ext{background:var(--file-pdf)}
+.file[data-kind="docx"] .ext{background:var(--file-docx)}
+.file[data-kind="csv"] .ext{background:var(--file-csv)}
+.file[data-kind="pptx"] .ext{background:var(--file-pptx)}
+.file .name{font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+a.file:hover{background:var(--accent)}
+.files{display:grid;gap:6px;justify-items:start}
+
+/* 12. Facts list: labels and values in two columns */
+.facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 16px;margin:0;font-size:13px}
+.facts dt{color:var(--muted-foreground)}
+.facts dd{margin:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.facts.grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--border);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden}
+.facts.grid>div{background:var(--card);padding:10px 12px}
+.facts.grid dd{font-weight:500}
+@media (max-width:640px){.facts.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* 13. Source card: the file, the quote, the figure marked */
+.source{border:1px solid var(--border);border-radius:var(--radius);padding:14px;display:grid;gap:10px;background:var(--card)}
+.quote{margin:0;border-left:3px solid var(--border-strong);padding:8px 12px;background:var(--muted);border-radius:0 var(--radius-md) var(--radius-md) 0;font-family:var(--mono);font-size:12.5px;line-height:1.6;overflow-wrap:anywhere}
+.quote mark{background:color-mix(in srgb,var(--chart-4) 45%,transparent);color:inherit;border-radius:3px;padding:0 2px;font-weight:600}
+
+/* 14. Timeline: dated events in order */
+.timeline{list-style:none;margin:0;padding:0 0 0 16px;border-left:1px solid var(--border);margin-left:4px;display:grid;gap:12px}
+.timeline>li{position:relative;display:grid;grid-template-columns:96px minmax(0,1fr);gap:8px;font-size:13px}
+.timeline>li::before{content:"";position:absolute;left:-20px;top:7px;width:7px;height:7px;border-radius:50%;background:var(--tone,var(--primary))}
+.timeline time{color:var(--muted-foreground);font-variant-numeric:tabular-nums}
+.timeline>li.past{opacity:.6}
+@media (max-width:480px){.timeline>li{grid-template-columns:minmax(0,1fr);gap:0}}
+
+/* 15. Side rail: sections or records with the current one marked */
+.rail{display:grid;gap:1px;font-size:13px;border-left:1px solid var(--border);align-content:start}
+.rail>a,.rail>button{all:unset;cursor:pointer;display:flex;gap:8px;align-items:center;padding:5px 12px;color:var(--muted-foreground);border-radius:0 var(--radius-md) var(--radius-md) 0}
+.rail>a:hover,.rail>button:hover{color:var(--foreground);background:var(--muted)}
+.rail>[aria-current="true"],.rail>[aria-current="page"]{color:var(--foreground);font-weight:500;box-shadow:inset 2px 0 0 var(--brand)}
+.rail>*:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}
+.rail .dot{width:6px;height:6px;border-radius:50%;background:var(--tone,var(--neutral));flex:none}
+
+/* 16. Dark masthead: a dark band over the page head */
+.masthead{background:var(--masthead);color:var(--masthead-foreground);border:1px solid var(--masthead-border);border-radius:var(--radius-lg);padding:20px 24px;display:grid;gap:4px}
+.masthead .eyebrow{font-size:var(--text-sm);opacity:.7}
+.masthead h1{font-size:var(--text-xl)}
+.masthead .sub{opacity:.75;font-size:13px}
+.masthead.bleed{border-radius:0}
+
+/* 17. Headroom bar: room to the limit, both sides of zero */
+.headroom{display:grid;gap:6px;font-size:13px}
+.headroom .track{position:relative;height:10px;background:var(--muted);border-radius:var(--radius-sm)}
+.headroom .track::after{content:"";position:absolute;left:50%;top:-4px;bottom:-4px;width:1px;background:var(--foreground)}
+.headroom .fill{position:absolute;top:0;bottom:0;background:var(--tone,var(--neutral))}
+.headroom .fill.left{border-radius:var(--radius-sm) 0 0 var(--radius-sm)}
+.headroom .fill.right{border-radius:0 var(--radius-sm) var(--radius-sm) 0}
+.headroom .fill.over{background-image:repeating-linear-gradient(45deg,transparent 0 3px,rgba(255,255,255,.45) 3px 6px)}
+.headroom .scale{display:flex;justify-content:space-between;color:var(--muted-foreground);font-size:var(--text-sm);font-variant-numeric:tabular-nums}
+.headroom .scale b{color:var(--tone);font-weight:600}
+
+/* 18. Covenant chip strip: one chip per covenant; either/or tests indent under it */
+.covchips{display:grid;gap:6px;justify-items:start}
+.covchip{display:inline-flex;align-items:center;gap:6px;border:1.5px solid var(--tone,var(--border));border-radius:var(--radius-pill);padding:4px 12px;font-weight:500;font-size:13px;background:var(--card);color:var(--foreground);text-decoration:none}
+.covchip::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--tone,var(--neutral))}
+.covchip em{font-style:normal;color:var(--tone);font-weight:600}
+.covchip[data-tone="info"]{border-style:dashed}
+.covlegs{display:flex;flex-wrap:wrap;gap:6px;padding-left:20px}
+.covlegs .covchip{border-width:1px;font-size:var(--text-sm);padding:2px 10px}
+.covlegs .or{align-self:center;color:var(--muted-foreground);font-size:var(--text-sm)}
+
+/* 19. Sparkline: a small trend line in a cell or card */
+.spark{display:inline-flex;align-items:center;gap:10px}
+.spark svg{display:block;overflow:visible}
+.spark polyline{fill:none;stroke:var(--brand);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.spark circle{fill:var(--brand)}
+.spark .zero{stroke:var(--border-strong);stroke-dasharray:3 3;stroke-width:1}
+
+/* 20. Stacked share bar: parts of a whole with a described legend */
+.share{display:flex;height:12px;border-radius:var(--radius-pill);overflow:hidden;gap:2px}
+.share>i{display:block;height:100%}
+.legend{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px;font-size:13px}
+.legend>div{display:flex;gap:8px;align-items:flex-start}
+.legend i{width:10px;height:10px;border-radius:3px;flex:none;margin-top:5px}
+.legend b{font-weight:500;display:block}
+.legend span{color:var(--muted-foreground);font-size:var(--text-sm)}
+@media (max-width:640px){.legend{grid-template-columns:minmax(0,1fr)}}
+
+/* 21. Sheet tabs and cell readout */
+.sheet-tabs{display:flex;gap:2px;border-top:1px solid var(--border);font-size:var(--text-sm);overflow-x:auto}
+.sheet-tabs>button{all:unset;cursor:pointer;padding:6px 12px;color:var(--muted-foreground);white-space:nowrap}
+.sheet-tabs>button:hover{color:var(--foreground);background:var(--muted)}
+.sheet-tabs>button[aria-selected="true"]{color:var(--file-xlsx);box-shadow:inset 0 2px 0 var(--file-xlsx);font-weight:600;background:var(--card)}
+.sheet-tabs>button:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}
+.cell-readout{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;font-size:var(--text-sm);background:var(--muted);border-radius:var(--radius-md);padding:6px 10px;font-variant-numeric:tabular-nums}
+.cell-readout .ref{font-family:var(--mono);font-weight:600;border:1px solid var(--border-strong);border-radius:var(--radius-sm);padding:0 6px;background:var(--card)}
+.cell-readout .val{font-weight:600}
+
+/* 22. Record stepper: previous and next record, the current one named */
+.stepper{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);border-radius:var(--radius-md);padding:3px;background:var(--card);max-width:100%}
+.stepper .current{font-weight:500;padding:0 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.stepper .pos{color:var(--muted-foreground);font-size:var(--text-sm);padding-right:4px;font-variant-numeric:tabular-nums}
+
+/* 23. Pinned evidence box: a box pinned to a figure by a line */
+.pin{position:relative;min-height:96px}
+.pin>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.pin>svg line{stroke:var(--muted-foreground);stroke-width:1.5}
+.pin>svg circle{fill:var(--muted-foreground)}
+.pin .pin-fig{position:absolute;left:0;bottom:8px}
+.pin .pin-box{position:absolute;left:min(140px,40%);top:0;max-width:calc(100% - min(140px,40%));background:var(--popover);border:1px solid var(--border-strong);border-radius:var(--radius-md);box-shadow:var(--shadow-md);padding:8px 12px;font-size:var(--text-sm);display:grid;gap:2px}
+.pin .pin-box b{font-weight:600}
+
+/* 24. Risk heat-matrix: records by risk type, shaded by the worst signal */
+.matrix-wrap{overflow-x:auto}
+.matrix{border-collapse:separate;border-spacing:4px;font-size:var(--text-sm)}
+.matrix th{color:var(--muted-foreground);font-weight:500;text-align:center;padding:0 4px;white-space:nowrap}
+.matrix th:first-child,.matrix td.name{text-align:left;position:sticky;left:0;background:var(--background);z-index:1}
+.matrix td{height:44px;min-width:72px;text-align:center;border-radius:var(--radius-md);font-weight:600;font-variant-numeric:tabular-nums;background:var(--muted);color:var(--muted-foreground)}
+.matrix td.name{background:var(--background);min-width:0;padding-right:12px;font-weight:500;color:var(--foreground);white-space:nowrap}
+.matrix td[data-tone]{background:var(--tone-soft);color:var(--tone)}
+.matrix td[data-tone="danger"]{background:color-mix(in srgb,var(--danger) 18%,var(--card))}
+.matrix td[data-tone="warning"]{background:color-mix(in srgb,var(--warning) 18%,var(--card))}
+.matrix td[data-tone="info"]{background:transparent;border:1.5px dashed var(--info)}
+.matrix td>a{display:grid;place-items:center;height:100%;color:inherit;text-decoration:none}
+.matrix td.total{background:none;color:var(--foreground)}
+
+/* 25. Limit chart: a ratio against a dashed limit; hatched waiver months; next test ringed */
+.limit-chart{width:100%;max-width:560px;height:auto;display:block}
+.limit-chart text{font-family:var(--font);font-size:12px;fill:var(--muted-foreground);font-variant-numeric:tabular-nums}
+.limit-chart .grid{stroke:var(--chart-grid);stroke-width:1}
+.limit-chart .limit{stroke:var(--danger);stroke-width:1.5;stroke-dasharray:5 4;fill:none}
+.limit-chart .limit-label{fill:var(--danger)}
+.limit-chart .series{stroke:var(--chart-mono-1);stroke-width:2;fill:none;stroke-linejoin:round}
+.limit-chart .pt{fill:var(--chart-mono-1)}
+.limit-chart .pt.fail{fill:var(--danger)}
+.limit-chart .next{fill:none;stroke:var(--foreground);stroke-width:1.5;stroke-dasharray:3 2}
+.limit-chart .hatch-line{stroke:var(--border-strong);stroke-width:2}
+.limit-chart .hatch-bg{fill:var(--card)}
+.limit-chart .fail-label{fill:var(--danger);font-weight:600}
+
+/* 26. Bottom action bar: actions that stay on screen */
+.actionbar{position:sticky;bottom:0;z-index:20;display:flex;gap:8px;align-items:center;background:color-mix(in srgb,var(--background) 92%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-top:1px solid var(--border);padding:10px max(16px,env(safe-area-inset-right,0px)) calc(10px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));overflow-x:auto;scrollbar-width:none}
+.actionbar::-webkit-scrollbar{display:none}
+.actionbar .lead{font-weight:500;font-size:13px;white-space:nowrap;margin-right:4px}
+.actionbar.fixed{position:fixed;left:0;right:0}
+.actionbar.inline{position:static;border:1px solid var(--border);border-radius:var(--radius);padding:8px}
+
+/* 27. Synthetic-data banner: marks a demo built on made-up data */
+.synthetic{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--muted);padding:6px max(16px,env(safe-area-inset-left,0px));font-size:var(--text-sm);color:var(--muted-foreground)}
+.synthetic b{background:var(--primary);color:var(--primary-foreground);border-radius:var(--radius-pill);padding:1px 8px;font-weight:500}
+.synthetic.inline{border-radius:var(--radius-md);padding:6px 10px}
+
+/* 28. Option cards: pick one course; the chosen card takes the indigo ring */
+.options{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
+.option{all:unset;box-sizing:border-box;cursor:pointer;display:grid;gap:4px;border:1px solid var(--border-strong);border-radius:var(--radius);padding:12px 14px;background:var(--card);transition:border-color var(--dur) var(--ease)}
+.option:hover{border-color:var(--muted-foreground)}
+.option b{font-weight:600}
+.option span{color:var(--muted-foreground);font-size:13px}
+.option[aria-pressed="true"],.option[aria-checked="true"]{border-color:var(--brand);box-shadow:inset 0 0 0 1px var(--brand);background:var(--brand-soft)}
+.option:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+
+/* 29. Copyable prompt: text to copy in one click */
+.prompt{border:1px solid var(--border);border-radius:var(--radius);background:var(--muted);padding:10px 12px;display:grid;gap:8px}
+.prompt .text{font-family:var(--mono);font-size:var(--text-sm);line-height:1.5;user-select:all;-webkit-user-select:all;white-space:pre-wrap;overflow-wrap:anywhere}
+.prompt .foot{display:flex;justify-content:flex-end;align-items:center;gap:8px}
+.prompt .done{font-size:var(--text-sm);color:var(--success)}
+</style>
+<style>
+  /* Page-only rules. The look -- colour, type, radius, tabs, pills, callouts,
+     covenant chips, popovers -- comes from the OS design system above
+     (os.css, inlined above), and dark mode with it. These rules
+     only lay the memo out and give its own parts that look. */
+  :root{
+    /* The trend chart's series, drawn from the design system's chart tokens so
+       they change with the theme (each resolves against the dark values too). */
+    --memo-rev:color-mix(in srgb,var(--chart-mono-2) 40%,var(--card));
+    --memo-ebitda:var(--chart-2);
+    --memo-adj:color-mix(in srgb,var(--chart-2) 60%,var(--foreground));
+    --memo-margin:var(--chart-1);
+  }
+  html{scroll-behavior:smooth}
+  body{line-height:1.55}
+  .wrap{max-width:1760px}
+  .page{padding-top:24px;padding-bottom:64px}
+
+  /* ---------- HEADER: the dark masthead, full bleed, then the sticky tab strip ---------- */
+  .masthead.bleed{padding:20px 0 22px}
+  .masthead>.wrap{display:grid;gap:4px;width:100%}
+  .masthead h1{max-width:56ch}
+  .masthead .sub b{font-weight:600}
+  .masthead .badge{border-color:color-mix(in srgb,var(--primary-foreground) 35%,transparent)}
+  .pills{margin-top:8px;display:flex;flex-wrap:wrap;gap:8px}
+  .pills:empty{display:none}
+  .tabstrip{position:sticky;top:0;z-index:7;background:var(--background);border-bottom:1px solid var(--border)}
+  .tabstrip .tabs.underline{border-bottom:0}
+  .tabstrip .tabs>[role="tab"]{padding:12px 0 11px}
+  .tabstrip .tabs>[role="tab"]:hover{color:var(--foreground)}
+  .tabpane{display:none}
+  .tabpane.active{display:block}
+  @media print{.tabpane{display:block !important}.tabstrip{display:none}}
 
   /* ---------- SECTION HEADS ---------- */
-  h2{font-size:13px;margin:40px 0 14px;padding:0;color:var(--ink);border:0;
-    font-weight:700;letter-spacing:.15em;text-transform:uppercase;scroll-margin-top:16px;
-    display:flex;align-items:center;gap:12px}
-  h2::before{content:"";width:22px;height:2px;background:var(--accent);flex:0 0 auto;border-radius:2px}
-  h2 .small.muted{color:var(--faint);letter-spacing:.02em;text-transform:none;font-weight:400}
-  h3{font-size:12.5px;margin:0 0 12px;color:var(--ink-2);text-transform:uppercase;
-    letter-spacing:.11em;font-weight:700}
+  h2{margin:32px 0 12px;scroll-margin-top:64px;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px}
+  /* Capital structure: text left, the claims card right, the security package below. */
+  .cs{container-type:inline-size}
+  .cs-grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:14px 32px;align-items:start}
+  @container (max-width:760px){.cs-grid{grid-template-columns:minmax(0,1fr)}}
+  .cs-left{display:grid;gap:10px;min-width:0}.cs-left p{margin:0;line-height:1.65}
+  .cs-sub{font-size:13px;color:var(--muted-foreground);margin:-2px 0 2px}
+  .cs-card{background:var(--card);border:1px solid var(--border);border-radius:24px;box-shadow:0 4px 16px color-mix(in srgb,var(--foreground) 6%,transparent);padding:18px 20px;min-width:0}
+  .cs-card-h{margin-bottom:12px}.cs-card-h p{margin:0}
+  .cs-title{font-size:13px;font-weight:600}
+  .cs-scroll{overflow-x:auto}
+  .cs-t{width:100%;min-width:460px;border-collapse:separate;border-spacing:0;table-layout:fixed;font-variant-numeric:tabular-nums}
+  .cs-t th{padding:12px 16px;background:var(--muted);color:var(--muted-foreground);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.045em;text-align:left}
+  .cs-t th:first-child{border-radius:10px 0 0 10px}.cs-t th:last-child{border-radius:0 10px 10px 0}
+  .cs-t th.r,.cs-t td.r{text-align:right}
+  .cs-t td{padding:12px 16px;border-bottom:1px solid var(--border);vertical-align:middle;font-size:13px;line-height:1.45}
+  .cs-t tr:last-child td{border-bottom:0}
+  .cs-name{font-size:13.5px;font-weight:500}.cs-desc{margin-top:3px;font-size:12px;color:var(--muted-foreground)}
+  /* The source-document registry: element 30 as the Company card draws it, with a
+     muted row heading each group. */
+  .reg-card{margin-bottom:16px}
+  .reg-t{min-width:0}.reg-t col.c-date{width:26%}
+  @media (max-width:640px){.reg-t col.c-date{width:40%}}
+  .reg-t tr.grp td{padding:10px 16px 6px;font-size:12px;font-weight:600;color:var(--foreground);border-bottom:1px solid var(--border)}
+  .cs-t td.fig{font-size:13.5px;font-weight:600;white-space:nowrap}
+  .cs-foot{grid-column:1/-1;text-align:right;font-size:11.5px;color:var(--muted-foreground)}
+  .cs-sec{margin-top:20px;padding-top:18px;border-top:1px solid var(--border)}
+  .cs-sec h3{font-size:var(--text-md);margin:0 0 10px}
+  dl.cs-facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px 18px;margin:0;font-size:13.5px;max-width:900px}
+  dl.cs-facts dt{color:var(--muted-foreground)}dl.cs-facts dd{margin:0}
+  ul.cs-coll{margin:0;padding-left:18px;display:grid;grid-template-columns:minmax(0,1fr);gap:3px}
+  ul.cs-coll li{margin:0}
+  h2.section{margin-top:48px;padding-top:24px;border-top:1px solid var(--border-strong)}
+  /* A heading that opens a tab, or opens a column of a .hrow row (Transaction and Security
+     summaries), has no rule or gap above it. Every other section heading keeps both. */
+  .tabpane > h2.section:first-child,.hrow > div > h2.section:first-child{margin-top:0;padding-top:0;border-top:0}
+  h2 .small.muted,h3 .small.muted{font-weight:400}
+  h3{margin:0 0 10px}
 
   /* ---------- CARDS ---------- */
-  .card{background:var(--panel);border:1px solid var(--line);border-radius:6px;
-    padding:20px 22px;margin-bottom:16px;box-shadow:var(--shadow)}
+  .page .card{padding:20px;margin-bottom:16px}
   .grid2{display:grid;grid-template-columns:1fr 1fr;gap:22px}
-  .summary p.sumblock{margin:0 0 12px}
-  .summary p.sumblock:last-child{margin-bottom:0}
+  /* The executive summary: label left, prose right, a rule between blocks (facts list, element 12) */
+  .summary dl.facts{grid-template-columns:minmax(120px,170px) minmax(0,1fr);gap:0;font-size:14px}
+  .summary dl.facts dt,.summary dl.facts dd{padding:14px 0;border-top:1px solid var(--border);line-height:1.6}
+  .summary dl.facts dt{font-weight:600;color:var(--foreground);padding-right:24px}
+  .summary dl.facts dt:first-child,.summary dl.facts dt:first-child+dd{border-top:0;padding-top:0}
+  .summary dl.facts dd:last-child,.summary dl.facts dt:nth-last-child(2){padding-bottom:0}
+  @media(max-width:640px){
+    .summary dl.facts{grid-template-columns:minmax(0,1fr)}
+    .summary dl.facts dt{padding:14px 0 0}
+    .summary dl.facts dd{border-top:0;padding:4px 0 14px}
+    .summary dl.facts dt:first-child{padding-top:0}
+  }
+  /* The KPI tiles under "Performance & collateral metrics" (element 7) */
+  .ov-kpis{margin:0 0 16px}
+  .ov-kpis .kpi{align-content:start}
+  .ov-kpis .kpi .label{flex-wrap:wrap;justify-content:flex-start;gap:4px 8px}
+  .ov-kpis .kpi[data-tone] .value{color:var(--tone)}
+  @media(max-width:640px){.ov-kpis{gap:10px}.ov-kpis .kpi{padding:12px 14px}.ov-kpis .kpi .value{font-size:22px}}
+  .basis-note dl.facts{grid-template-columns:minmax(96px,auto) minmax(0,1fr);gap:8px 14px}
+  .basis-note .cp-foot{margin-top:10px;padding-top:8px;border-top:1px solid var(--border)}
+  .foot{font-size:13px;color:var(--muted-foreground);margin-top:10px;line-height:1.55}
+  ul{margin:8px 0 6px 2px;padding-left:18px} li{margin:6px 0}
+  ol{margin:8px 0 6px 2px;padding-left:20px}
+  .tblwrap{overflow-x:auto}
+  a.jumpname .arw{font-size:10px;opacity:.6;margin-left:3px}
+  /* A card title inside a statement review, and its period on a grey line under it
+     (design system: the title, then the period on a grey line). */
+  h3.sub-h{margin:12px 0 0}
+  .card-period{margin:2px 0 10px;font-size:13px;color:var(--muted-foreground)}
+  /* A jump link lands on what it names and lights it as a traced cell lights (design system
+     element 9). A link that names no row lands on its section heading. */
+  td.jump-hit,th.jump-hit{background:var(--brand-soft)!important;box-shadow:inset 0 0 0 2px var(--brand)}
+  h2.jump-hit{background:var(--brand-soft);box-shadow:0 0 0 6px var(--brand-soft);border-radius:var(--radius-sm)}
 
-  /* ---------- TABLES ---------- */
-  table{width:100%;border-collapse:collapse;font-size:13.5px;margin:2px 0}
-  th,td{text-align:left;padding:9px 11px;border-bottom:1px solid var(--line);vertical-align:top}
-  thead th{border-bottom:1.5px solid var(--line-2)}
-  th{background:transparent;color:var(--ink-2);font-weight:700;font-size:11.5px;
-    text-transform:uppercase;letter-spacing:.08em}
+  /* ---------- TABLES: the system table look on the memo's bare tables ---------- */
+  table{width:100%;border-collapse:collapse;font-size:13px;margin:2px 0;font-variant-numeric:tabular-nums}
+  th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--border);vertical-align:top}
+  th{color:var(--muted-foreground);font-weight:500}
   tbody tr:last-child td{border-bottom:none}
-  td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-  td.spot,th.spot{background:var(--spot)} td.spot{font-weight:700;color:var(--navy)}
-  th.spot{color:var(--accent-ink)}
-  tr.sub td{color:var(--muted);font-size:12.5px;background:#FBFAFC;border-bottom:1px solid var(--line)}
+  td.n,th.n{text-align:right;white-space:nowrap}
+  td.spot,th.spot{background:var(--muted)} td.spot{font-weight:600}
+  th.spot{color:var(--foreground)}
+  tr.sub td{color:var(--muted-foreground);font-size:12.5px;background:color-mix(in srgb,var(--muted) 45%,transparent)}
   tr.sub td:first-child{padding-left:24px;font-style:italic}
+  td.grp{background:var(--muted);font-weight:600;color:var(--foreground);font-size:12px}
+  /* The label column of Key terms and the Company card: narrow, so the value gets the
+     room. Only the first cell, so a muted "not on file" value is not sized as a label. */
+  .kt table td:first-child,.facttable td:first-child{width:24%}
+  /* Key terms: one table, so every value starts at the same place. */
+  .kt table{table-layout:fixed}
+  /* A Company fact the deal record holds in parts: one line per part, a list's items bulleted. */
+  ul.reclines{margin:0;padding:0;list-style:none;display:grid;gap:12px}
+  ul.reclines li{margin:0}
+  ul.reclines ul.reclines{margin-top:3px;padding-left:16px;list-style:disc;gap:2px}
+  /* A long deal term: a headline line, then its points one per bullet
+     (render_memo.headline_cell); a bracket list lifted out of a line sits under it. */
+  ul.reclines.clauses{padding-left:16px;list-style:disc;gap:2px}
+  .hl+ul.reclines.clauses{margin-top:3px}
+  /* A bracket list lifted out of a line: open circles, so it reads as that line's
+     list and not as more points. */
+  ul.reclines.clauses.items{margin-top:2px;list-style:circle}
+  /* The Company card: one row per fact at the card's full width. Each row reads its
+     statements, then any table, then its sources line, small and set apart under them. */
+  .facttable > tbody > tr > td{padding-top:14px;padding-bottom:14px}
+  .facttable > tbody > tr > td:first-child{width:150px}
+  @media(max-width:640px){.facttable > tbody > tr > td:first-child{width:96px}}
+  .dcell{font-size:13.5px}
+  .dsrc{font-size:11.5px;font-style:italic;color:var(--muted-foreground);margin:12px 0 0}
+  .dcell > .dsrc:first-child{margin-top:0}
+  /* A table is one block: its caption as the header, the table, the row's sources as
+     the footer; rounded, with a light shadow. Sentences stay outside the block. */
+  .dcomp{max-width:720px;margin:12px 0 6px;background:var(--card);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow-sm);overflow:hidden}
+  .dhead{padding:11px 16px 9px;font-size:12px;color:var(--muted-foreground);border-bottom:1px solid var(--border)}
+  .dcomp .dsrc{margin:0;padding:9px 16px 11px;border-top:1px solid var(--border)}
+  .dcomp .dnote{margin:0;padding:6px 16px}
+  .dcomp table.dt{max-width:none;margin:0}
+  .dcomp table.dt th:first-child,.dcomp table.dt td:first-child{padding-left:16px}
+  .dcomp table.dt th:last-child,.dcomp table.dt td:last-child{padding-right:16px}
+  .dcomp table.dt tr.ditem td:first-child{padding-left:32px}
+  .dp{margin:0 0 10px}.dl,.dm{color:var(--muted-foreground)}
+  .dafter{margin-top:12px}
+  .dcap{font-size:12px;color:var(--muted-foreground);margin:14px 0 6px}
+  .dnote{font-size:12px;color:var(--muted-foreground);margin:6px 0 0}
+  /* A record list or a share table: it stops growing past a readable width; a number
+     column is only as wide as its numbers; the name column keeps 16 to 36 characters. */
+  table.dt{border-collapse:collapse;width:100%;max-width:720px;margin:0;table-layout:auto;font-size:13.5px}
+  table.dt col.c-mid{width:28%}
+  table.dt th{text-align:left;font-weight:500;color:var(--muted-foreground);font-size:12px;padding:5px 10px;border-bottom:1px solid var(--border);background:var(--muted)}
+  table.dt td{padding:4px 10px;border:0;vertical-align:top}
+  table.dt td:first-child{width:auto;min-width:16ch;max-width:36ch}
+  table.dt .n{width:1%;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums;padding-left:16px;padding-right:16px}
+  table.dt tr.dseg td{font-weight:600;border-top:1px solid var(--border);padding-top:8px;background:color-mix(in srgb,var(--muted) 60%,transparent)}
+  table.dt tr.dund td{color:var(--muted-foreground);font-size:12.5px;padding-top:0;padding-bottom:6px;background:color-mix(in srgb,var(--muted) 60%,transparent)}
+  table.dt tr.ditem td:first-child{padding-left:26px}
+  table.dt tr.dtot td{font-weight:600;border-top:1px solid var(--foreground);padding-top:6px}
+  table.dt tr.dflag td{background:color-mix(in srgb,var(--warning) 14%,transparent)}
+  .dtag{font-size:11px;color:var(--warning);font-weight:600;margin-left:6px}
+  /* The mark a cut line ends in: the cell opens its whole text on click. */
+  .more{color:var(--primary);white-space:nowrap}
+  /* A change, coloured by what it means for the credit (performance_views.py and
+     the collateral moves decide good or bad), never by its sign alone. */
+  .up{color:var(--success);font-weight:600} .down{color:var(--danger);font-weight:600} .neu{color:var(--muted-foreground);font-weight:500}
 
-  /* status text + tags */
-  .tag{display:inline-block;padding:2px 9px;border-radius:3px;font-size:11.5px;font-weight:700;
-    letter-spacing:.03em;text-transform:uppercase}
-  .tag.pass{background:var(--greenbg);color:var(--green)}
-  .tag.atrisk{background:var(--amberbg);color:var(--amber)}
-  .tag.breach{background:var(--redbg);color:var(--red)}
-  .g{color:var(--green)} .a{color:var(--amber)} .rd{color:var(--red)}
-  .up{color:var(--green);font-weight:700} .down{color:var(--red);font-weight:700} .neu{color:var(--faint);font-weight:600}
-  .expo table td{padding:7px 11px;border-bottom:1px solid var(--line)}
-  .expo table tr:last-child td{border-bottom:none}
-  .expo table td.muted{width:42%;color:var(--muted)}
+  /* ---------- CALLOUTS ---------- */
+  .callout{margin:12px 0 4px}
+  /* The covenant grid: each side's headroom bar (element 17) and the one-clause note */
+  .cov-hr{margin-top:6px;min-width:150px}
+  .cov-hr .scale{font-size:11px}
+  .cov-hr .scale::before{content:"\2212 40%"}
+  .cov-hr .scale::after{content:"+40%"}
+  .cov-note{font-size:12px}
+  .cov-note .basis-note{position:fixed;width:min(440px,calc(100vw - 32px));font-size:12.5px}
+  .callout.preamble{margin:0 0 12px}
+  .callout.preamble:has(>.body:empty){display:none}
 
-  /* ---------- COVENANT CHIPS ---------- */
-  .cov-chips{display:flex;flex-wrap:wrap;gap:10px}
-  a.covchip{display:inline-flex;align-items:center;gap:9px;text-decoration:none;color:var(--ink);
-     border:1px solid var(--line);border-radius:5px;padding:11px 15px;font-size:13px;background:#fff;
-     transition:transform .12s,box-shadow .12s,border-color .12s}
-  a.covchip:hover{transform:translateY(-1px);box-shadow:0 6px 16px rgba(32,20,95,.10);border-color:var(--line-2)}
-  a.covchip .cdot{width:8px;height:8px;border-radius:50%;flex:0 0 auto}
-  a.covchip b{font-weight:800;letter-spacing:.01em}
-  a.covchip.pass .cdot{background:var(--green)} a.covchip.pass b{color:var(--green)}
-  a.covchip.atrisk .cdot{background:var(--amber)} a.covchip.atrisk b{color:var(--amber)}
-  a.covchip.breach .cdot{background:var(--red)} a.covchip.breach b{color:var(--red)}
-  a.covchip.overall{border-width:1.5px} a.covchip.overall.pass{border-color:var(--green)} a.covchip.overall.atrisk{border-color:var(--amber)} a.covchip.overall.breach{border-color:var(--red)} /* the overall chip carries weight, never a colour of its own: a fixed green here beat .breach on equal specificity and painted a failed either/or group green under its own "Breach" label */
-
-  a.jumpname{color:var(--ink);text-decoration:none;border-bottom:1px solid #E9E8EF;font-weight:600;
-    transition:color .1s,border-color .1s}
-  a.jumpname:hover{color:var(--accent-ink);border-bottom-color:var(--accent-ink)}
-  a.jumpname .arw{font-size:10px;opacity:.5;margin-left:3px}
-
-  .foot{font-size:12.5px;color:var(--muted);margin-top:10px;line-height:1.55}
-  .qbadge{display:inline-block;background:var(--accent-soft);color:var(--accent-ink);border:1px solid #E2E0EA;
-     border-radius:4px;padding:3px 10px;font-size:11.5px;font-weight:700;letter-spacing:.04em;
-     text-transform:uppercase;margin-left:6px}
-
-  /* ---------- TRACE INTERACTION — carriers invisible, container is the control ---------- */
+  /* ---------- FIGURE TRACE: carriers invisible, the container is the control ---------- */
   span.trc,span.srclink,span.srcmiss{color:inherit;font-weight:inherit}
-  td.tcell,th.tcell{cursor:pointer}
-  td.tcell:hover,th.tcell:hover{background:var(--accent-soft)}
-  .cc.tcell{cursor:pointer}
-  .cc.tcell:hover{background:var(--accent-soft)}
-  span.pmark{border-bottom:1px dashed #BCB8CF;cursor:pointer}
-  span.pmark:hover{background:var(--spot)}
-  table.traced td{cursor:pointer}
-  table.traced tbody td:hover{background:var(--accent-soft)}
-  .statement-controls{display:flex;align-items:center;gap:12px;margin:8px 0;font-size:11px;color:var(--muted)}
-  .statement-controls button,.statement-toggle{font:inherit;color:var(--navy);cursor:pointer}
-  .statement-controls button{border:1px solid var(--line);border-radius:4px;background:var(--wash);padding:5px 9px}
-  .statement-toggle{border:0;background:transparent;padding:2px 0;text-align:left;font-weight:700}
-  .statement-toggle:before{content:'▸';display:inline-block;width:16px}
+  td.tcell,th.tcell,.cc.tcell,table.traced td{cursor:pointer}
+  td.tcell:hover,th.tcell:hover,.cc.tcell:hover,table.traced tbody td:hover{background:var(--brand-soft)}
+  span.pmark{cursor:pointer;border-radius:3px;text-decoration:underline dotted var(--muted-foreground);text-underline-offset:4px;text-decoration-thickness:1.5px}
+  span.pmark:hover{background:var(--muted);text-decoration-color:var(--foreground)}
+  /* selected: the container whose trace box is open stays lit */
+  td.trc-sel,th.trc-sel,.cc.trc-sel{background:var(--brand-soft);box-shadow:inset 0 0 0 1.5px var(--brand)}
+  span.pmark.trc-sel{background:var(--brand-soft);text-decoration-color:var(--brand)}
+  .tcell:focus-visible,.pmark:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}
+  /* the trace box: the system popover, written by the trace script below */
+  #trcpop{position:absolute;display:none;line-height:1.5;overflow-wrap:anywhere}
+  #trcpop .tlbl{font-weight:600}
+  #trcpop .tcalc{white-space:pre-line}
+  #trcpop table.tsteps{width:100%;border-collapse:collapse;margin:2px 0 4px;font-size:12px}
+  #trcpop table.tsteps td{padding:2px 0;border:0;text-align:left;vertical-align:baseline}
+  #trcpop table.tsteps td.v{text-align:right;font-weight:600;padding-left:16px;white-space:nowrap}
+  #trcpop table.tsteps tr.res td{border-top:1px solid var(--border);padding-top:4px;font-weight:600}
+  #trcpop .thop{display:block;color:var(--muted-foreground);margin-top:2px}
+  #trcpop a.thop{color:var(--link)}
+  #trcpop .thop.thop-model{color:var(--muted-foreground);font-size:.92em}
+  #trcpop .tsub{color:var(--muted-foreground);font-size:12.5px;margin-top:-2px}
+  #trcpop .tsrc{border-top:1px solid var(--border);padding-top:6px;margin-top:4px}
+  #trcpop .tsrc-h{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted-foreground);margin-bottom:2px}
+  #trcpop .tsrc-a{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 12px;padding:2px 0;color:var(--link);text-decoration:none}
+  #trcpop .tsrc-a>span{min-width:0}
+  #trcpop a.tsrc-a:hover span{text-decoration:underline}
+  #trcpop span.tsrc-a{color:var(--foreground)}
+  #trcpop .tsrc-a small{color:var(--muted-foreground);font-size:12px;margin-left:auto;text-align:right;min-width:0;font-variant-numeric:tabular-nums}
+  #trcpop .tsrc-a.tsrc-model,#trcpop .tsrc-a.tsrc-model small{color:var(--muted-foreground)}
+  #trcpop .thop-months{display:flex;flex-wrap:wrap;gap:0 12px;padding:0 0 2px}
+  #trcpop span.tsrc-series{color:var(--foreground)}
+  #trcpop a.thop-month{color:var(--link)}
+
+  /* ---------- STATEMENTS ---------- */
+  .statement-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:8px 0;font-size:12px;color:var(--muted-foreground)}
+  .statement-toggle{font:inherit;color:var(--foreground);cursor:pointer;border:0;background:transparent;padding:2px 0;text-align:left;font-weight:600}
+  .statement-toggle:before{content:'▸';display:inline-block;width:16px;color:var(--muted-foreground)}
   .statement-toggle[aria-expanded="true"]:before{content:'▾'}
-  .statement button:focus-visible{outline:2px solid var(--navy);outline-offset:3px}
-  .statement-frame{overflow-x:auto;max-width:100%;border:1px solid var(--line)}
+  .statement-frame{overflow-x:auto;max-width:100%;border:1px solid var(--border);border-radius:var(--radius)}
   .statement-table{width:max-content;min-width:100%;border-collapse:separate;border-spacing:0}
   .statement-table th,.statement-table td{min-width:88px;white-space:nowrap}
-  .statement-table th:first-child,.statement-table td:first-child{position:sticky;left:0;z-index:1;min-width:220px;max-width:300px;white-space:normal;background:var(--paper,#fff)}
-  .statement-table tr[data-role="standard"] td:first-child{font-weight:700}
+  .statement-table th:first-child,.statement-table td:first-child{position:sticky;left:0;z-index:1;min-width:220px;max-width:300px;white-space:normal;background:var(--card)}
+  .statement-table tr[data-role="standard"] td:first-child{font-weight:600}
   .statement-table tr[data-role="child"] td:first-child{padding-left:22px}
-  .statement-table tr[data-role="other"] td:first-child:after{content:' · unplaced';font-size:10px;color:var(--muted)}
-  .statement-table .cmp{display:block;font-size:10px;color:var(--muted)}
-  .statement-scope,.statement-notes{font-size:11px;line-height:1.45;color:var(--ink-2)}
+  .statement-table .cmp{display:block;font-size:11px;color:var(--muted-foreground)}
+  /* Statement cells: 16px at the sides, rows about 40px (the agreed table spacing). */
+  .statement-screen .statement-table th,.statement-screen .statement-table td{padding:11px 16px}
+  .prose-block{display:grid;gap:8px;margin-top:10px}
+  .statement-scope,.statement-notes,.statement-as-reported{font-size:11px;line-height:1.45;color:var(--muted-foreground)}
   .statement-print{display:none}
   @media print{
     @page{size:A4 landscape;margin:9mm}
@@ -253,96 +915,58 @@
     .statement-print .statement-table th:first-child,.statement-print .statement-table td:first-child{position:static;width:36%;max-width:none;white-space:normal;overflow-wrap:anywhere}
     .statement-print .statement-table thead{display:table-header-group}
     .statement-print .statement-table tr{break-inside:avoid}
-    .statement-notes,.statement-scope{font-size:9pt}
+    .statement-notes,.statement-scope,.statement-as-reported{font-size:9pt}
     #trcpop{display:none !important}
   }
-  /* selected: the container whose trace box is open stays highlighted */
-  td.trc-sel,th.trc-sel{background:var(--sel);box-shadow:inset 0 0 0 1.5px var(--accent)}
-  .cc.trc-sel{background:var(--sel);box-shadow:inset 0 0 0 1.5px var(--accent)}
-  span.pmark.trc-sel{background:var(--sel);border-radius:3px}
 
-  /* trace box (click-to-open) */
-  #trcpop{position:absolute;z-index:6;background:var(--navy);color:#fff;border-radius:8px;padding:11px 13px;
-    font-size:11.5px;line-height:1.5;box-shadow:0 10px 28px rgba(32,20,95,.34);max-width:360px;display:none}
-  #trcpop .tlbl{font-weight:700;letter-spacing:.02em;border-bottom:1px solid rgba(255,255,255,.16);padding-bottom:4px;margin-bottom:6px}
-  #trcpop .tcalc{margin-bottom:6px;opacity:.9}
-  #trcpop table.tsteps{width:100%;border-collapse:collapse;margin:2px 0 7px;font-size:11.5px}
-  #trcpop table.tsteps td{padding:2px 0;border:0;color:var(--dark-ink-2);text-align:left;vertical-align:baseline}
-  #trcpop table.tsteps td.v{text-align:right;font-variant-numeric:tabular-nums;padding-left:16px;white-space:nowrap}
-  #trcpop table.tsteps tr.res td{border-top:1px solid rgba(255,255,255,.28);font-weight:700;color:#fff;padding-top:4px}
-  #trcpop a.thop{display:block;color:var(--dark-ink-4);text-decoration:none;margin-top:3px}
-  #trcpop a.thop:hover{text-decoration:underline}
-  #trcpop span.thop{display:block;color:var(--dark-ink-3);margin-top:3px}
+  /* ---------- COLLATERAL COVER: one status-edge tile per coverage cut ---------- */
 
-  /* ---------- STAT BLOCKS ---------- */
-  .covcov{display:flex;flex-wrap:wrap;gap:12px;margin:4px 0 14px}
-  .covcov .cc{border:1px solid var(--line);border-top:2px solid var(--accent);border-radius:5px;
-    padding:14px 18px;background:#FBFAFC;min-width:132px}
-  .covcov .cc .v{font-size:22px;font-weight:800;color:var(--navy);font-variant-numeric:tabular-nums;
-    letter-spacing:-.01em;line-height:1}
-  .covcov .cc .k{font-size:11.5px;color:var(--muted);margin-top:6px;text-transform:uppercase;letter-spacing:.06em}
-  .covcov .cc.warn{border-top-color:var(--amber)} .covcov .cc.warn .v{color:var(--amber)}
-  .covcov .cc.bad{border-top-color:var(--red)} .covcov .cc.bad .v{color:var(--red)}
-
-  ul{margin:8px 0 6px 2px;padding-left:18px} li{margin:6px 0}
-  ol{margin:8px 0 6px 2px;padding-left:20px}
-  .muted{color:var(--muted)} .small{font-size:12px}
-  .tblwrap{overflow-x:auto}
-
-  /* executive summary — quiet left accent, not a loud yellow band */
-  .summary{background:#fff;border-left:3px solid var(--accent)}
-  .lens{display:grid;grid-template-columns:1fr 1fr;gap:2px 26px;margin:12px 0 2px;font-size:13.5px}
-  .lens .row{padding:8px 0;border-top:1px solid var(--line)}
-  .lens .row b .rr{font-weight:800;letter-spacing:.01em}
-
-  /* three-statement flow tie-note */
-  .flow{background:var(--wash);border-left:3px solid var(--line-2);padding:9px 13px;border-radius:0 6px 6px 0;
-    font-size:13px;margin:12px 0 6px;color:var(--ink-2)}
-  .flow:empty{display:none}
-  .flow b{color:var(--navy)}
-  .flow a{color:var(--accent-ink);text-decoration:none;border-bottom:1px dotted var(--accent)}
+  /* ---------- COVENANT STRIP ---------- */
+  .cov-strip h3{margin:0 0 10px}
 
   /* ---------- CHART ---------- */
   .chartwrap{position:relative}
   .trend-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 24px;margin:0 0 6px}
   .trend-top .trend-range{margin:0}
-  .chart-legend{display:flex;flex-direction:column;align-items:flex-end;gap:5px;margin:0 0 0 auto;font-size:12.5px;color:var(--ink-2)}
+  .chart-legend{display:flex;flex-direction:column;align-items:flex-end;gap:5px;margin:0 0 0 auto;font-size:12.5px;color:var(--muted-foreground)}
   .chart-legend .lg-row{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px 16px}
-  .chart-legend .lg-hint{font-size:11.5px;color:var(--faint)}
+  .chart-legend .lg-hint{font-size:12px}
   .chart-legend span{display:inline-flex;align-items:center;gap:7px}
   .chart-legend i{width:12px;height:12px;border-radius:2px;display:inline-block}
-  .chart-legend i.adv{width:14px;height:14px;color:#fff;font-weight:700;font-size:10px;line-height:14px;font-style:normal;text-align:center}
+  .chart-legend i.adv{width:14px;height:14px;color:var(--primary-foreground);font-weight:700;font-size:10px;line-height:14px;font-style:normal;text-align:center}
   .chart-legend i.ln{height:2px;width:20px;border-radius:2px;position:relative}
   .chart-legend i.ln::after{content:"";position:absolute;left:7px;top:-2px;width:6px;height:6px;border-radius:50%;background:inherit}
-  .chart-legend i.dash{height:0;width:18px;border-top:3px dashed currentColor;background:none}
-  .axis-note{font-size:11.5px;color:var(--faint);margin-top:6px}
-  #tt,#tt-pin{position:absolute;pointer-events:none;background:var(--navy);color:#fff;border-radius:6px;padding:9px 11px;
-      font-size:11.5px;line-height:1.5;box-shadow:0 8px 24px rgba(32,20,95,.34);opacity:0;transition:opacity .08s;z-index:5;min-width:158px;max-width:440px}
-  .tbox .ttm{font-weight:700;margin-bottom:5px;border-bottom:1px solid rgba(255,255,255,.2);padding-bottom:4px;letter-spacing:.02em}
+  .axis-note:empty{display:none}
+  .axis-note{font-size:12px;color:var(--muted-foreground);margin-top:6px}
+  /* The month's hover, the pinned month and the event boxes: the system popover look. */
+  #tt,#tt-pin{position:absolute;pointer-events:none;background:var(--popover);color:var(--popover-foreground);border:1px solid var(--border);
+    border-radius:var(--radius);padding:12px;font-size:12px;line-height:1.5;box-shadow:var(--shadow-md);opacity:0;transition:opacity .08s;z-index:5;min-width:158px;max-width:440px}
+  .tbox .ttm{font-weight:600;margin-bottom:8px;border-bottom:1px solid var(--border);padding-bottom:6px}
+  .tbox .ttm.ev-sub{margin-top:6px;border-top:1px solid var(--border);padding-top:5px}
   .tbox .ttr{display:flex;justify-content:space-between;gap:16px}
   .tbox .ttr .sw,.tbox .ttg .sw{display:inline-flex;align-items:center;gap:6px}
-  .tbox .ttr .sw i,.tbox .ttg .sw i{width:9px;height:9px;border-radius:2px;display:inline-block;box-shadow:0 0 0 1px rgba(255,255,255,.6)}
+  .tbox .ttr .sw i,.tbox .ttg .sw i{width:9px;height:9px;border-radius:2px;display:inline-block;box-shadow:0 0 0 1px var(--border-strong)}
   .tbox table.tt-terms{border-collapse:collapse;margin:5px 0 3px;width:100%;table-layout:fixed;background:none}
   .tbox table.tt-terms th,.tbox table.tt-terms td{padding:0 6px 1px 0;text-align:left;vertical-align:top;font-weight:400;
-    font-size:11px;line-height:1.3;text-transform:none;letter-spacing:0;border:0;background:none;color:#fff;white-space:normal;width:auto}
-  .tbox table.tt-terms th:first-child{width:24%;color:#DAD2F9}
+    font-size:11px;line-height:1.3;border:0;background:none;color:var(--popover-foreground);white-space:normal;width:auto}
+  .tbox table.tt-terms th:first-child{width:24%;color:var(--muted-foreground)}
   /* A terms cell keeps its conditions and test holidays, so a box with a terms table is wider. */
   #tt-pin:has(table.tt-terms){max-width:620px}
-  .tbox table.tt-terms tr:first-child th{color:#B9AFCE;font-size:10.5px}
-  .tbox table.tt-terms tr.tt-un>*{color:#A49BBE}
+  .tbox table.tt-terms tr:first-child th{color:var(--muted-foreground);font-size:10.5px;font-weight:500}
+  .tbox table.tt-terms tr.tt-un>*{color:var(--muted-foreground)}
   .tbox .ttr.tt-other{display:block;font-size:11px;line-height:1.35;margin-top:3px}
   /* A line's sum, on hover, focus or a tap: pro forma total debt's and
      Adjusted EBITDA's formula, with a Sources link under it. The tip sits
      inside its line, so it stays open while the pointer is on it, and waits a moment as the
      pointer crosses to it. */
   .tbox .tt-sum{position:relative;pointer-events:auto;cursor:help;outline:0}
-  .tbox .ttr.tt-sum>span:not(.tt-tip),.tbox span.tt-sum{text-decoration:underline dotted rgba(255,255,255,.6);text-underline-offset:3px}
-  .tbox .tt-tip{display:block;visibility:hidden;transition:visibility 0s .4s;position:absolute;right:0;bottom:100%;background:#fff;color:var(--ink);border-radius:4px;
+  .tbox .ttr.tt-sum>span:not(.tt-tip),.tbox span.tt-sum{text-decoration:underline dotted var(--muted-foreground);text-underline-offset:3px}
+  .tbox .tt-tip{display:block;visibility:hidden;transition:visibility 0s .4s;position:absolute;right:0;bottom:100%;background:var(--primary);color:var(--primary-foreground);border-radius:var(--radius-md);
     padding:4px 8px;font-size:11px;font-weight:400;line-height:1.4;text-align:left;white-space:normal;width:max-content;
-    max-width:420px;box-shadow:0 4px 14px rgba(32,20,95,.35);z-index:3;cursor:auto}
+    max-width:420px;box-shadow:var(--shadow-md);z-index:3;cursor:auto}
   .tbox .tt-sum:hover>.tt-tip,.tbox .tt-sum:focus-within>.tt-tip{visibility:visible;transition-delay:0s}
-  .tbox .tt-tip .tt-src{display:block;width:max-content;margin-top:8px;color:var(--accent-ink);text-decoration:underline;cursor:pointer;outline:0}
-  .tbox .tt-tip .tt-srcs:not([hidden]){display:block;margin-top:3px;color:var(--muted)}
+  .tbox .tt-tip .tt-src{display:block;width:max-content;margin-top:8px;color:inherit;text-decoration:underline;cursor:pointer;outline:0}
+  .tbox .tt-tip .tt-srcs:not([hidden]){display:block;margin-top:3px;opacity:.8}
   .tbox .tt-tip .tt-srcs span{display:block}
   /* The month's hover follows the pointer and takes no mouse, faded out too: a click pins the
      month, and the pinned box shows the sums. */
@@ -350,122 +974,98 @@
   /* A month's lines in two columns: the line, then its figure. */
   .tbox .ttg{display:grid;grid-template-columns:auto auto;gap:0 16px;align-items:center;font-variant-numeric:tabular-nums}
   .tbox .ttg>span:nth-child(2n){text-align:right}
-  .tbox .ttg .yoy{color:#DAD2F9}
+  .tbox .ttg .yoy{color:var(--muted-foreground)}
   .tbox .ttg span.yoy:nth-child(2n+1){padding-left:15px}
-  .tbox .muted{color:#B9AFCE}
   /* A click pins the month's box: it takes clicks, and its × closes it. It
      moves by any of its heads, as an event box does, and the hover draws over it. */
   #tt{z-index:6}
-  #tt-pin{pointer-events:auto;padding-right:26px}
-  .tbox .tt-x{position:absolute;top:4px;right:6px;border:0;background:none;color:#fff;font-size:17px;line-height:1;
-    cursor:pointer;padding:2px 4px;opacity:.85}
-  .tbox .tt-x:hover{opacity:1}
-  .tbox a.tt-more{color:#EDE9FB;font-weight:700;text-decoration:underline;cursor:pointer}
+  #tt-pin{pointer-events:auto;padding-right:28px}
+  .tbox .tt-x{position:absolute;top:4px;right:6px;border:0;background:none;color:var(--muted-foreground);font-size:17px;line-height:1;
+    cursor:pointer;padding:2px 4px}
+  .tbox .tt-x:hover{color:var(--foreground)}
+  .tbox a.tt-more{font-weight:600;cursor:pointer}
   /* THE EVENT BOXES: any number open at once, each floating over the
      chart's top edge with a line down to its flag. Each moves by its head and keeps its place.
      Only the head, the × and the link take the mouse, so the bars under a box still show their
      month. The boxes are one layer: over the chart, under the month's hover and the pop-out. */
   .trend-boxes{position:relative;z-index:4;height:0}
   .tev-leaders{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none;z-index:0}
-  .tev-box{position:absolute;width:430px;max-width:calc(100vw - 32px);box-sizing:border-box;background:var(--navy);
-    color:#fff;border-radius:6px;border-top:3px solid var(--tev-col);padding:8px 28px 9px 11px;font-size:11.5px;
-    line-height:1.5;box-shadow:0 8px 24px rgba(32,20,95,.34);z-index:1;pointer-events:none}
-  .tev-box.adv{width:400px}
+  .tev-box{--tev-col:var(--border-strong);position:absolute;width:360px;max-width:calc(100vw - 32px);box-sizing:border-box;background:var(--popover);
+    color:var(--popover-foreground);border:1px solid var(--border);border-top:3px solid var(--tev-col);border-radius:var(--radius);padding:8px 28px 9px 11px;font-size:12px;
+    line-height:1.5;box-shadow:var(--shadow-md);z-index:1;pointer-events:none}
+  .tev-box.adv{width:360px}
   .tev-box .ttm,#tt-pin .ttm{cursor:grab;touch-action:none;user-select:none}
   .tev-box .ttm,.tev-box .tt-x,.tev-box a.tt-more{pointer-events:auto}
-  .tev-box.dragging,#tt-pin.dragging{box-shadow:0 14px 34px rgba(32,20,95,.45)}
+  .tev-box.dragging,#tt-pin.dragging{box-shadow:var(--shadow-md),var(--shadow-md)}
   .tev-box.dragging .ttm,#tt-pin.dragging .ttm{cursor:grabbing}
-  #chart g.tev-flag.on rect{stroke:var(--ink);stroke-width:2}
+  #chart g.tev-flag.on rect{stroke:var(--foreground);stroke-width:2}
   .trend-lead{margin:8px 0 4px}
   .trend-slider{display:flex;align-items:center;gap:12px;margin:6px 0 2px}
-  .trend-slider input{flex:1;accent-color:var(--accent-ink);cursor:pointer}
-  .trend-slider[hidden]{display:none}
-  .trend-range{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0 0 6px;font-size:12px;color:var(--muted)}
-  .trend-range[hidden]{display:none}
-  .trend-range label{display:inline-flex;align-items:center;gap:6px;font-weight:700}
-  .trend-range input{width:7.5em;font:inherit;font-weight:400;color:var(--ink);border:1px solid var(--line-2);border-radius:5px;
-    padding:3px 6px;background:var(--paper)}
-  .trend-hint{flex-basis:100%;font-size:11.5px;color:var(--faint)}
+  .trend-slider input{flex:1;accent-color:var(--brand-ink);cursor:pointer}
+  .trend-range{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0 0 6px;font-size:12px;color:var(--muted-foreground)}
+  .trend-range label{display:inline-flex;align-items:center;gap:6px;font-weight:500}
+  .trend-range .input{width:7.5em;height:28px;padding:0 8px;font-size:12px;color:var(--foreground)}
+  .trend-hint{flex-basis:100%;font-size:12px;color:var(--muted-foreground)}
   .trend-print{display:none}
   .trend-print h4{margin:10px 0 4px;font-size:12px}
   .trend-print-t{border-collapse:collapse;width:100%;font-size:10.5px}
-  .trend-print-t th,.trend-print-t td{border-bottom:1px solid var(--line);padding:3px 6px;text-align:left;vertical-align:top}
+  .trend-print-t th,.trend-print-t td{border-bottom:1px solid var(--border);padding:3px 6px;text-align:left;vertical-align:top}
   #sec-trend.trend-live .trend-h-all{display:none}
   @media print{.trend-slider,.trend-boxes,.trend-range{display:none}.trend-print{display:block}#tt,#tt-pin,.trend-pop{display:none}
     #sec-trend.trend-live .trend-h-all{display:inline}#sec-trend .trend-h-view{display:none}}
-  .trend-srcbtn{border:1px solid var(--line-2);background:#fff;color:var(--muted);font:inherit;font-size:12px;
-    font-weight:700;padding:5px 12px;border-radius:5px;cursor:pointer}
-  .trend-srcbtn:hover{background:var(--wash);color:var(--ink)}
-  #trend-src{margin-top:8px}
+  .trend-foot{display:flex;justify-content:flex-end;align-items:baseline;gap:4px;margin-top:8px}
+  .trend-foot .cp-foot{margin:0}
+  .trend-foot .basis-note{top:auto;bottom:100%;left:auto;right:0}
+  @media(max-width:640px){.trend-foot .basis-note{position:fixed;top:auto;bottom:16px;left:16px;right:16px;width:auto}}
   .trend-pop{position:absolute;top:8px;right:8px;width:min(560px,96%);max-height:calc(100% - 16px);overflow:auto;
-    background:#fff;border:1px solid var(--line-2);border-radius:8px;box-shadow:0 10px 30px rgba(32,20,95,.25);
+    background:var(--popover);color:var(--popover-foreground);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-md);
     padding:14px 16px 12px;z-index:6;font-size:13px}
-  .trend-pop[hidden]{display:none}
   .trend-pop-x{position:absolute;top:6px;right:8px;border:0;background:none;font-size:20px;line-height:1;
-    color:var(--muted);cursor:pointer}
-  .trend-pop .tev-h{font-size:14px;color:var(--ink);margin:0 24px 4px 0}
+    color:var(--muted-foreground);cursor:pointer}
+  .trend-pop .tev-h{font-size:14px;margin:0 24px 4px 0}
   .trend-pop .tev-doc{margin:0 0 8px;font-size:12.5px}
-  .trend-pop h4{margin:10px 0 4px;font-size:12px;letter-spacing:.03em;text-transform:uppercase;color:var(--muted)}
+  .trend-pop h4{margin:10px 0 4px;font-size:12px;color:var(--muted-foreground)}
   .trend-pop table{border-collapse:collapse;width:100%;font-size:12.5px;table-layout:fixed}
-  .trend-pop th,.trend-pop td{padding:3px 8px 3px 0;border-bottom:1px solid var(--hair);text-align:left;vertical-align:top;
-    text-transform:none;letter-spacing:0;font-size:12.5px;white-space:normal;line-height:1.4}
-  .trend-pop th{font-weight:600;color:var(--ink-2);width:40%}
+  .trend-pop th,.trend-pop td{padding:3px 8px 3px 0;border-bottom:1px solid var(--border);text-align:left;vertical-align:top;
+    font-size:12.5px;white-space:normal;line-height:1.4}
+  .trend-pop th{font-weight:500;color:var(--foreground);width:40%}
   .trend-pop .tev-lines td{text-align:right}
   .trend-pop .tev-adv th{width:72%}
   .trend-pop .tev-terms th{width:34%}
-  .trend-pop .tev-terms thead th{color:var(--muted);font-weight:700;font-size:11.5px;width:auto}
+  .trend-pop .tev-terms thead th{color:var(--muted-foreground);font-weight:500;font-size:12px;width:auto}
   .trend-pop .tev-terms thead th:first-child{width:34%}
   .trend-pop ul{margin:0;padding-left:18px}
   .trend-pop li{margin:3px 0;line-height:1.45}
 
-  footer{margin-top:32px;font-size:11.5px;color:var(--muted);border-top:1px solid var(--line-2);
+  footer{margin-top:32px;font-size:12px;color:var(--muted-foreground);border-top:1px solid var(--border);
     padding-top:16px;line-height:1.6}
 
   @media(max-width:720px){
-    .wrap{padding:0 16px 48px}
-    header.top{margin:0 -16px 0;padding:16px 20px 34px 18px}
-    header.top h1{font-size:20px}
-    .brand{gap:16px}
-    .grid2,.lens{grid-template-columns:1fr}
+    .grid2{grid-template-columns:minmax(0,1fr)}
   }
 
-  /* --- supporting components --- */
-  /* Covenant status strip — always visible, directly under the header; never collapsible.
-     ONE chip size for every covenant of the agreement: the governing verdict of an either/or
-     group and a covenant tested on its own are peers, so both wear `overall lead` — same size,
-     same status-coloured border. Only the legs INSIDE a group render smaller, indented under the
-     group they belong to; size here means "part of the one above", never "less important". */
-  .cov-strip{margin-bottom:22px}
-  .cov-strip h3{margin:0 0 10px}
-  .cov-overall-row{margin-bottom:10px}
-  a.covchip.lead{padding:12px 18px;font-size:14.5px;gap:10px}
-  a.covchip.lead .cdot{width:12px;height:12px}
-  a.covchip.lead b{font-size:14.5px}
-  .cov-legs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px 20px;padding-left:14px;border-left:2px solid var(--line)}
-  .cov-legs a.covchip{font-size:12px;padding:7px 11px}
-  .cov-rest{display:flex;flex-wrap:wrap;gap:10px}
-  /* Snapshot collapsible boxes — persistent header bar (title + one teaser figure + chevron),
-     body hidden until click. Native <details>/<summary>; print force-expands every box. */
+  /* Basis notes: an ⓘ beside a heading opens the system popover. */
   .basis-heading{display:flex;align-items:baseline;gap:6px}
-  .basis-wrap{display:inline-block;position:relative;font-size:13px;font-weight:400;text-transform:none;letter-spacing:normal}
-  .basis-toggle{border:0;background:transparent;color:var(--muted);cursor:pointer;font:inherit;padding:3px 6px}
-  .basis-note{position:absolute;z-index:7;top:100%;left:0;width:min(520px,75vw);padding:12px;background:var(--navy);color:white;border-radius:6px;line-height:1.5;box-shadow:0 3px 12px #0003}
-  .basis-note[hidden]{display:none}
-  .basis-toggle:focus-visible{outline:2px solid var(--navy);outline-offset:2px}
-  .tcell:focus-visible,.pmark:focus-visible{outline:2px solid var(--navy);outline-offset:-2px}
+  .basis-wrap{display:inline-block;position:relative;font-size:13px;font-weight:400}
+  .basis-toggle{border:0;background:transparent;color:var(--muted-foreground);cursor:pointer;font:inherit;padding:3px 6px;border-radius:var(--radius-md)}
+  .basis-toggle:hover{color:var(--foreground)}
+  .basis-note{position:absolute;z-index:7;top:100%;left:0;width:min(520px,75vw);padding:12px;background:var(--popover);color:var(--popover-foreground);
+    border:1px solid var(--border);border-radius:var(--radius);line-height:1.5;box-shadow:var(--shadow-md)}
   @media print{
     .basis-heading{display:block}
     .basis-wrap{display:block}
     .basis-toggle{display:none}
-    .basis-note,.basis-note[hidden]{display:block;position:static;width:auto;background:none;color:inherit;box-shadow:none;padding:6px 0}
+    .basis-note,.basis-note[hidden]{display:block !important;position:static;width:auto;background:none;color:inherit;box-shadow:none;border:0;padding:6px 0}
   }
-  details.snapbox{padding:0;overflow:visible}
+  /* Snapshot collapsible boxes -- persistent header bar (title + one teaser figure + chevron),
+     body hidden until click. Native <details>/<summary>; print force-expands every box. */
+  .page details.snapbox{padding:0;overflow:visible}
   details.snapbox>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:12px;padding:16px 18px;user-select:none}
   details.snapbox>summary::-webkit-details-marker{display:none}
   details.snapbox>summary h3{margin:0;flex:0 0 auto}
-  details.snapbox>summary .sbx-teaser{flex:1;color:var(--muted);font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  details.snapbox>summary .chev{font-size:18px;color:var(--muted);font-weight:700;margin-left:auto;transition:transform .15s ease;line-height:1}
-  details.snapbox[open]>summary{border-bottom:1px solid var(--line)}
+  details.snapbox>summary .sbx-teaser{flex:1;color:var(--muted-foreground);font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  details.snapbox>summary .chev{font-size:16px;color:var(--muted-foreground);margin-left:auto;transition:transform .15s ease;line-height:1}
+  details.snapbox[open]>summary{border-bottom:1px solid var(--border)}
   details.snapbox[open]>summary .chev{transform:rotate(90deg)}
   details.snapbox>.sbx-body{padding:16px 18px}
   .snapbox .sbx-body > h3{display:none}
@@ -475,106 +1075,69 @@
     details.snapbox>summary{cursor:default}
   }
 
-  /* Performance box — segmented time-basis control (report-structure.md → Performance) */
-  .perfbar{display:flex;gap:0;margin:2px 0 10px;border:1px solid var(--hair);border-radius:5px;overflow:hidden;width:fit-content}
-  .perfbar button{appearance:none;border:0;background:#fff;color:var(--muted);font:inherit;font-size:11.5px;
-    letter-spacing:.04em;text-transform:uppercase;padding:6px 13px;cursor:pointer;border-right:1px solid var(--hair)}
-  .perfbar button:last-child{border-right:0}
-  .perfbar button:hover{background:var(--accent-soft);color:var(--navy)}
-  .perfbar button[aria-selected="true"]{background:var(--navy);color:#fff}
-  .perfbasis{margin-top:7px;font-size:11px} .perfbasis p{margin:3px 0 0}
-  .perfgaps{font-size:11px} .perfgaps p{margin:3px 0 0}
-  #perf-table th.pbasis{color:var(--amber)}
+  /* Performance box -- the time-basis control is the system's tabs (report-structure.md -> Performance) */
+  .perfbar{margin:2px 0 10px}
+  .perfbasis{margin-top:7px;font-size:12px} .perfbasis p{margin:3px 0 0}
+  .perfgaps{font-size:12px} .perfgaps p{margin:3px 0 0}
+  #perf-table th.pbasis{color:var(--warning)}
   /* No column shading in the Performance table: shading implied a primary basis, and choosing the
      basis is the judgment the toggle hands back to the reader. */
   #perf-table td.spot,#perf-table th.spot{background:transparent;font-weight:inherit;color:inherit}
   #perf-table .lvl{font-variant-numeric:tabular-nums}
-  #perf-table .cmp{display:block;font-size:10.5px;color:var(--muted);letter-spacing:.02em}
-  #perf-table .cmp.up{color:var(--green);font-weight:700} #perf-table .cmp.down{color:var(--red);font-weight:700}
-
-  /* ---------- TABS (report-structure.md -> Tabs) ---------- */
-  /* Slim sticky strip: pale-green ground, dark-green labels, and a strong
-     dark underline on the active tab -- dense at desktop, still readable. */
-  .tabbar{position:sticky;top:0;z-index:7;display:flex;gap:0;background:var(--wash);
-    margin:0 -22px 26px;padding:0 22px;border-bottom:1px solid var(--line-2);
-    box-shadow:0 1px 2px rgba(32,20,95,.06)}
-  .tabbar button{appearance:none;border:0;background:transparent;color:var(--accent-ink);font:inherit;
-    font-size:11.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;
-    padding:12px 14px 10px;cursor:pointer;border-bottom:3px solid transparent;white-space:nowrap}
-  .tabbar button:hover{color:var(--navy)}
-  .tabbar button.active{color:var(--navy);border-bottom-color:var(--navy);border-bottom-width:4px}
-  .tabbar button:focus-visible{outline:2px solid var(--navy);outline-offset:-3px}
-  .tabpane{display:none}
-  .tabpane.active{display:block;animation:tabin .18s ease}
-  @keyframes tabin{from{opacity:.4}to{opacity:1}}
-  .tabpane > h2:first-child{margin-top:6px}
-  @media print{.tabpane{display:block !important}.tabbar{display:none}}
+  #perf-table .cmp{display:block;font-size:11px;color:var(--muted-foreground)}
+  #perf-table .cmp.up{color:var(--success);font-weight:600} #perf-table .cmp.down{color:var(--danger);font-weight:600}
 
   /* ---------- WIDE LAYOUT (report-structure.md -> Layout) ---------- */
-  .wrap{max-width:1760px}
   .hrow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 28px;align-items:start}
   .hrow.w60{grid-template-columns:1.22fr 1fr}
   .hrow .grid2{grid-template-columns:1fr} /* a half-width cell stacks its internal pair */
   #trendwrap .card{max-width:1560px}
-  @media(max-width:1279px){.hrow,.hrow.w60{grid-template-columns:1fr}}
-  @media(max-width:720px){.tabbar{overflow-x:auto;margin:0 -16px 22px;padding:0 16px}}
-
-  /* Deal Summary / Files & audit tables */
-  .kt table td{padding:8px 11px;border-bottom:1px solid var(--line)}
-  .kt table tr:last-child td{border-bottom:none}
-  .kt table td.muted{width:34%;color:var(--muted)}
-  .facttable td.muted{width:34%;color:var(--muted)}
-  a.doclink{color:var(--accent-ink);text-decoration:none;border-bottom:1px solid #E9E8EF;font-weight:600}
-  a.doclink:hover{border-bottom-color:var(--accent-ink)}
-  .notice{background:var(--amberbg);border-left:3px solid var(--amber);padding:9px 13px;
-    border-radius:0 6px 6px 0;font-size:13px;margin:12px 0 4px;color:var(--ink-2)}
-  .notice b{color:var(--amber)}
-  /* Covenant Δ/note cell: a material analyst note gets its own amber box, visible
-     on load, inside the table cell it already lives in -- no click to see it. */
-  .notice.covnote{margin:0;padding:7px 10px;font-size:12.5px}
-  /* Bold amber-on-amberbg text measures 3.62:1 (below WCAG AA 4.5:1 for this
-     text size); the covnote label alone needs a darker override, other
-     .notice uses (e.g. the data-quality "Not on file" callout) keep --amber. */
-  .notice.covnote b{color:var(--ink)}
-  /* A methodology or provenance read is routine, not a warning: same quiet
-     neutral panel as .flow, no amber. */
-  .flow.readnote{margin:14px 0 6px}
-  td.grp{background:var(--spot);font-weight:700;color:var(--navy);text-transform:uppercase;
-    font-size:11px;letter-spacing:.08em}
+  /* minmax(0,…): a wide table scrolls in its own box instead of widening the page */
+  .hrow>*{min-width:0}
+  @media(max-width:1279px){.hrow,.hrow.w60{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
 <body>
-<div class="wrap">
-
-<header class="top">
-  <div class="wavebg" aria-hidden="true"><svg viewBox="0 0 1440 120" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="wv" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#492EB8"/><stop offset="0.55" stop-color="#2B1485"/><stop offset="1" stop-color="#1E0C64"/></linearGradient></defs><path d="M0,64 C240,112 480,12 720,54 C960,96 1200,30 1440,70 L1440,120 L0,120 Z" fill="url(#wv)" opacity="0.5"/><path d="M0,88 C260,42 520,122 780,82 C1040,46 1240,98 1440,76 L1440,120 L0,120 Z" fill="url(#wv)" opacity="0.92"/></svg></div>
-  <div class="brand">
-    <div class="brandtext">
-      <div class="eyebrow">Portfolio Monitoring</div>
-      <h1>{{H1_BORROWER}}</h1>
-      <div class="sub">{{SUB_LINE}}</div>
-      {{DEAL_TEAM}}
-      <div class="pills">{{PILLS}}</div>
-    </div>
+<script>
+/* The memo writes each distinct source line once, in #hop-table; a box's hop list
+   names the lines it uses by their place there. */
+window.hopRows=function(list){
+  if(!window.HOP_TABLE){try{window.HOP_TABLE=JSON.parse(document.getElementById('hop-table').textContent)}catch(_){window.HOP_TABLE=[]}}
+  return (list||[]).map(function(x){return typeof x==='number'?window.HOP_TABLE[x]:x}).filter(Boolean);
+};
+</script>
+<header class="masthead bleed">
+  <div class="wrap">
+    <div class="eyebrow">Portfolio Monitoring</div>
+    <h1>{{H1_BORROWER}}</h1>
+    <div class="sub">{{SUB_LINE}}</div>
+    {{DEAL_TEAM}}
+    <div class="pills">{{PILLS}}</div>
   </div>
 </header>
 
 <!-- TAB BAR — fixed five tabs in this order; sticky; the Overview tab is the default.
      Tab ids are fixed (tab-overview / tab-deal / tab-covenants / tab-financials /
      tab-files) so hash links (#tab=covenants) are stable across borrowers. -->
-<nav class="tabbar" aria-label="Report sections">
-  <button data-tab="overview" class="active">Overview</button>
-  <button data-tab="deal">Deal summary</button>
-  <button data-tab="covenants">Covenants</button>
-  <button data-tab="financials">Financial performance</button>
-  <button data-tab="files">Files &amp; audit</button>
+<nav class="tabstrip" aria-label="Report sections">
+  <div class="wrap">
+    <div class="tabs underline" role="tablist">
+      <button type="button" role="tab" data-tab="overview" aria-selected="true">Overview</button>
+      <button type="button" role="tab" data-tab="deal" aria-selected="false" tabindex="-1">Deal summary</button>
+      <button type="button" role="tab" data-tab="covenants" aria-selected="false" tabindex="-1">Covenants</button>
+      <button type="button" role="tab" data-tab="financials" aria-selected="false" tabindex="-1">Financial performance</button>
+      <button type="button" role="tab" data-tab="files" aria-selected="false" tabindex="-1">Files &amp; audit</button>
+    </div>
+  </div>
 </nav>
+
+<div class="wrap page">
 
 <!-- ============================ TAB: OVERVIEW ============================
      The monthly monitoring view: covenant strip first (never hidden), the two metric
      boxes side by side (open), the SHORT executive summary, then the trend chart. -->
 <div class="tabpane active" id="tab-overview">
-<h2 id="sec-covstrip" style="margin-top:6px">Covenant compliance</h2>
+<h2 class="section" id="sec-covstrip" style="margin-top:6px">Covenant compliance</h2>
 <!-- COVENANT STATUS STRIP — always visible, directly under the header banner; never
      collapsible (Style, report-structure.md). The renderer orders it: the OVERALL verdict
      leads and renders larger, an either/or group's legs nest smaller and indented beneath
@@ -582,7 +1145,8 @@
      months out is left to the Covenant detail & stress section's closing block. -->
 {{COVENANT_STRIP}}
 
-<h2 id="sec-snapshot">Performance &amp; collateral metrics</h2>
+<h2 class="section" id="sec-snapshot">Performance &amp; collateral metrics</h2>
+{{SNAP_KPIS}}
 <!-- PERFORMANCE: six level columns in the Monthly view, so it takes the full width;
      Collateral sits beneath it, also full width. -->
 <details class="card snapbox" id="box-performance" open>
@@ -596,7 +1160,7 @@
        and embedded in #perf-data; the box renderer only composes cells and re-binds traces.
        The browser performs no arithmetic: a number computed here would be neither gated by
        the validator nor traceable to a model cell. -->
-  <div class="perfbar" role="tablist" aria-label="Performance time basis"></div>
+  <div class="tabs perfbar" role="tablist" aria-label="Performance time basis"></div>
   <div class="tblwrap"><table class="traced" id="perf-table"><thead></thead><tbody></tbody></table></div>
   <div class="perfbasis small muted"></div>
   <div class="perfgaps small muted"></div>
@@ -611,7 +1175,7 @@
     <span class="chev" aria-hidden="true">&#9656;</span>
   </summary>
   <div class="sbx-body">
-  <div class="basis-heading"><span class="small muted">Collateral metrics &middot; pledged assets tracked via the financials &middot; open a line for detail</span> {{COLLATERAL_BASIS}}</div>
+  <div class="basis-heading"><span class="small muted">Pledged assets, tracked through the financials</span> {{COLLATERAL_BASIS}}</div>
 {{SNAP_COLLATERAL}}
   <div class="foot">{{COLLATERAL_READ}}</div>
   </div>
@@ -623,26 +1187,28 @@
      the label), then Liquidity, Collateral, Covenants, Outlook. Prose, not bullets; each
      label deep-links to the section holding its detail; anything longer than a few
      sentences belongs in that detail section. -->
-<h2 id="sec-summary">Executive summary <span class="small muted" style="font-weight:400">&middot; the full analysis lives in the other tabs</span></h2>
+<h2 class="section" id="sec-summary">Executive summary</h2>
 <div class="card summary">
-  <p class="sumblock"><b><a class="jumpname" href="#sec-is">{{SUMMARY_UPDATE_LABEL}}</a>:</b> {{SUMMARY_UPDATE}}</p>
-  <p class="sumblock"><b><a class="jumpname" href="#sec-bs">Liquidity</a>:</b> {{SUMMARY_LIQUIDITY}}</p>
-  <p class="sumblock"><b><a class="jumpname" href="#sec-snapshot">Collateral</a>:</b> {{SUMMARY_COLLATERAL}}</p>
-  <p class="sumblock"><b><a class="jumpname" href="#sec-covenant">Covenants</a>:</b> {{SUMMARY_COVENANTS}}</p>
-  <p class="sumblock"><b><a class="jumpname" href="#sec-stress">Outlook</a>:</b> {{SUMMARY_OUTLOOK}}</p>
+  <dl class="facts">
+    <dt><a class="jumpname" href="#sec-is">{{SUMMARY_UPDATE_LABEL}}</a></dt><dd>{{SUMMARY_UPDATE}}</dd>
+    <dt><a class="jumpname" href="#sec-bs">Liquidity</a></dt><dd>{{SUMMARY_LIQUIDITY}}</dd>
+    <dt><a class="jumpname" href="#sec-snapshot">Collateral</a></dt><dd>{{SUMMARY_COLLATERAL}}</dd>
+    <dt><a class="jumpname" href="#sec-covenant">Covenants</a></dt><dd>{{SUMMARY_COVENANTS}}</dd>
+    <dt><a class="jumpname" href="#sec-stress">Outlook</a></dt><dd>{{SUMMARY_OUTLOOK}}</dd>
+  </dl>
 </div>
 
 <div id="trendwrap">
 <!-- TREND: 18 months, or the deal's own window -->
 <!-- On screen the chart's code names the months on view; on paper the heading stays as written here. -->
-<h2 id="sec-trend"><span class="trend-h-all">{{TREND_TITLE}} <span class="small muted" style="font-weight:400">{{TREND_RANGE}}</span></span><span class="trend-h-view" hidden>Trend <span class="small muted" style="font-weight:400" id="trend-h-range"></span></span></h2>
+<h2 class="section" id="sec-trend"><span class="trend-h-all">{{TREND_TITLE}} <span class="small muted" style="font-weight:400">{{TREND_RANGE}}</span></span><span class="trend-h-view" hidden>Trend <span class="small muted" style="font-weight:400" id="trend-h-range"></span></span></h2>
 <div class="card">
   <!-- The top row: From and To, the months on view (the latest 18 by
        default), on the left; the legend on the right. -->
   <div class="trend-top">
   <div class="trend-range" id="trend-range" hidden>
-    <label>From <input id="trend-from" inputmode="numeric" size="7" placeholder="MM/YYYY" aria-label="First month on view, MM/YYYY"></label>
-    <label>To <input id="trend-to" inputmode="numeric" size="7" placeholder="MM/YYYY" aria-label="Last month on view, MM/YYYY"></label>
+    <label>From <input class="input" id="trend-from" inputmode="numeric" size="7" placeholder="MM/YYYY" aria-label="First month on view, MM/YYYY"></label>
+    <label>To <input class="input" id="trend-to" inputmode="numeric" size="7" placeholder="MM/YYYY" aria-label="Last month on view, MM/YYYY"></label>
     <span class="trend-hint" id="trend-hint" hidden></span>
   </div>
   <div class="chart-legend" id="legend"></div>
@@ -667,12 +1233,9 @@
   <!-- On paper: every event in a table, written by the chart's code. -->
   <div class="trend-print" id="trend-print"></div>
   <p class="small muted trend-lead">{{TREND_LEAD}}</p>
-  <button type="button" class="trend-srcbtn" id="trend-srcbtn" aria-expanded="false" aria-controls="trend-src">Show sources</button>
-  <div id="trend-src" hidden>
-    <!-- The drawing code writes the unit note here once. -->
-    <div class="axis-note" id="axisnote"></div>
-    <p class="small muted" style="margin:8px 0 0">{{TREND_CAPTION}}</p>
-  </div>
+  <!-- The drawing code writes the unit note here once. -->
+  <div class="axis-note" id="axisnote"></div>
+  {{TREND_CAPTION}}
 </div>
 <!-- The chart's DATA, written by render_memo.py from the payload: the months, the lead
      months before the model's first, the net revenue, EBITDA and EBITDA margin series,
@@ -683,90 +1246,160 @@
 </div>
 
 <!-- ========================== TAB: DEAL SUMMARY ==========================
-     The static deal record, from deal-context + the executed documents. Company and
-     Key terms side by side; Transaction summary beside Security summary; Capital
+     The static deal record, from deal-context + the executed documents. Company full
+     width, Key terms under it; Transaction summary beside Security summary; Capital
      structure full width. Changes on amendment or restructure, not month to month. -->
 <div class="tabpane" id="tab-deal">
-<div class="hrow">
-<div>
 
-<!-- COMPANY — one paragraph on the business, then two compact fact tables (ownership /
-     business model / management left; scale / customers / end markets right). A field the
-     deal file does not carry renders as not on file — never invented. -->
-<h2 id="sec-company">Company</h2>
-<div class="card">
-  <p style="margin:0 0 10px">{{DEAL_COMPANY_PROFILE}}</p>
-  <div class="grid2">
-{{DEAL_COMPANY_FACTS}}
+<!-- COMPANY — the report layout (the OS design system's report elements): one lead paragraph,
+     then each section with its text on the left and its table on the right, the
+     heading level with the top of the table. Business model: the month's revenue by
+     channel in dollars and as a share. Customers: the concentration bar and the end
+     markets. Ownership as a facts list, management as a table. Each section closes
+     with one sources line. A section the deal record does not carry is left out. -->
+<h2 class="section" id="sec-company">Company</h2>
+<style>
+.cp{container-type:inline-size}
+.cp-lead{margin:0;font-size:14px;line-height:1.65;max-width:80ch}
+.cp-sec{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:14px 32px;align-items:start;padding-top:20px;margin-top:20px;border-top:1px solid var(--border)}
+.cp-sec.one{grid-template-columns:minmax(0,1fr)}
+.cp-left{display:grid;gap:12px;align-content:start;min-width:0}
+.cp-left p{margin:0;line-height:1.65}
+.cp-conc{display:grid;gap:8px}
+table.cp-t{min-width:420px}
+.cp-card.cp-full{max-width:980px}.cp-full table.cp-t{min-width:560px}
+.cp h3{font-size:var(--text-md);font-weight:600;margin:0}
+.cp-foot{grid-column:1/-1;text-align:right;font-size:11.5px;color:var(--muted-foreground)}
+.cp-sec:has(.cp-left:only-child){grid-template-columns:minmax(0,1fr)}
+@container (max-width:760px){.cp-sec{grid-template-columns:minmax(0,1fr)}}
+.cp-fig-t{font-size:13px;font-weight:600;margin:0}
+.cp-per{font-size:12px;color:var(--muted-foreground);margin-top:2px}
+.cp-bar{display:flex;height:12px;border-radius:999px;overflow:hidden;gap:2px}.cp-bar>i{display:block;height:100%}
+.cp-scale{display:flex;justify-content:space-between;gap:12px;font-size:13px;color:var(--muted-foreground);font-variant-numeric:tabular-nums}
+.cp-scale b{color:var(--foreground);font-weight:600}
+.cp-card{background:var(--card);border:1px solid var(--border);border-radius:24px;box-shadow:0 4px 16px color-mix(in srgb,var(--foreground) 6%,transparent);padding:18px 20px;min-width:0}
+@supports (corner-shape:squircle){.cp-card{corner-shape:squircle;border-radius:32px}}
+.cp-card-h{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:12px}
+.cp-card-h .cp-tot{font-size:13px;color:var(--muted-foreground);white-space:nowrap}.cp-card-h .cp-tot b{color:var(--foreground);font-weight:600}
+.cp-wrap{overflow-x:auto}
+table.cp-t{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;font-variant-numeric:tabular-nums}
+.cp-t th{padding:12px 16px;background:var(--muted);color:var(--muted-foreground);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.045em;text-align:left}
+.cp-t th:first-child{border-radius:10px 0 0 10px}.cp-t th:last-child{border-radius:0 10px 10px 0}
+.cp-t th.r,.cp-t td.cp-fig{text-align:right}
+.cp-t td{padding:12px 16px;border-bottom:1px solid var(--border);vertical-align:middle;font-size:13px;line-height:1.45}
+.cp-t tr:last-child td{border-bottom:0}
+.cp-name{font-size:13.5px;font-weight:500}.cp-desc{margin-top:3px;font-size:12px;line-height:1.4;color:var(--muted-foreground)}
+.cp-t td.cp-fig{font-size:13.5px;font-weight:600;white-space:nowrap}.cp-t td.cp-second{font-weight:500;color:var(--muted-foreground)}
+dl.cp-facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 16px;margin:0;font-size:13.5px;max-width:640px}
+dl.cp-facts dt{color:var(--muted-foreground)}dl.cp-facts dd{margin:0}
+@media (max-width:640px){.cp-card{padding:14px}}
+</style>
+<div class="card cp">
+  <p class="cp-lead">{{DEAL_COMPANY_PROFILE}}</p>
+  <div class="cp-sec">
+    <div class="cp-left"><h3>Business model</h3><p>{{COMPANY_BUSINESS_MODEL}}</p></div>
+    {{DEAL_COMPANY_REVENUE}}
   </div>
+  <div class="cp-sec">
+    <div class="cp-left"><h3>Customers and end markets</h3><p>{{COMPANY_CUSTOMERS}}</p>
+    {{DEAL_COMPANY_CONCENTRATION}}</div>
+    {{DEAL_COMPANY_END_MARKETS}}
+  </div>
+  {{DEAL_COMPANY_OWNERSHIP}}
+  {{DEAL_COMPANY_MANAGEMENT}}
 </div>
 
-</div>
-<div>
+<!-- KEY TERMS — the facility in one strip, then four groups in the order a reader asks
+     (facility and repayment, parties, pricing and fees, security and covenants), one sources
+     line under them. Each value answers with the executed document that sets it; a term the
+     record does not carry is left out. Financial covenants get ONE row that deep-links to the
+     Covenants tab; thresholds live there, not here. A deal record with no card laid out prints
+     the fixed rows instead, in one label/value table. -->
+<h2 class="section" id="sec-terms">Key terms</h2>
+<style>
+.kx{container-type:inline-size}
+.kx-strip{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border:1px solid var(--border);border-radius:var(--radius-lg);overflow:hidden}
+.kx-strip>div{padding:12px 14px;display:grid;gap:2px;min-width:0}
+.kx-strip>div+div{border-left:1px solid var(--border)}
+.kx-strip .k{font-size:12px;color:var(--muted-foreground)}
+.kx-strip .v{font-size:15px;font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.kx-strip .s{font-size:12px;color:var(--muted-foreground)}
+.kx-note{margin:10px 0 0;font-size:13px;color:var(--muted-foreground)}
+.kx-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px 32px;margin-top:22px;align-items:start}
+.kx-g h3{font-size:var(--text-md);font-weight:600;margin:0;padding-bottom:8px;border-bottom:1px solid var(--border)}
+table.kx-t{width:100%;border-collapse:collapse}
+.kx-t td{padding:10px 0;border-bottom:1px solid color-mix(in srgb,var(--border) 60%,transparent);vertical-align:top;font-size:13.5px;line-height:1.5}
+.kx-t tr:last-child td{border-bottom:0}
+.kx-t td.kx-l{width:34%;min-width:105px;padding-right:16px;color:var(--muted-foreground);font-size:12.5px}
+.kx-sub{margin-top:2px;font-size:12px;line-height:1.45;color:var(--muted-foreground)}
+table.kx-fees{width:100%;border-collapse:collapse;margin-top:4px;font-variant-numeric:tabular-nums}
+.kx-fees td{padding:6px 0;font-size:13px;border:0}.kx-fees td.n{text-align:right}
+.kx-fees{margin-top:0}.kx-fees tr.tot td{border-top:1.5px solid var(--foreground);font-weight:600;padding-top:8px}.kx-totnote{margin-top:6px}
+.kx-strip>div.cc.tcell:hover{background:var(--brand-soft)}
 
-<!-- KEY TERMS — the deal's economics in one two-column card, each row citing the executed
-     document that sets it. Financial covenants get ONE summary row that deep-links to the
-     Covenants tab; thresholds live there, not here. -->
-<h2 id="sec-terms">Key terms</h2>
-<div class="card kt">
-  <div class="grid2">
+.kx-foot .srclink{text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.kx-foot{margin-top:6px;text-align:right;font-size:11.5px;color:var(--muted-foreground)}
+@container (max-width:820px){.kx-grid{grid-template-columns:minmax(0,1fr)}.kx-strip{grid-template-columns:repeat(2,minmax(0,1fr))}.kx-strip>div{border-left:0!important;border-top:1px solid var(--border)}}
+</style>
 {{DEAL_TERMS}}
-  </div>
-</div>
 
-</div>
-</div>
+<style>
+/* Transaction and Security summaries: the facts list (element 12) and the right-aligned
+   sources line the Company card uses. */
+.tx-foot{margin-top:14px;text-align:right;font-size:11.5px;color:var(--muted-foreground)}
+.card.tx .facts{font-size:14px}
+</style>
 <div class="hrow">
 <div>
 
 <!-- TRANSACTION SUMMARY — one paragraph in the fixed house order: facility and structure ->
      lenders and agent -> use of proceeds -> pro forma leverage at close with its EBITDA
-     basis -> security. An element no source carries is named in the amber notice. -->
-<h2 id="sec-transaction">Transaction summary</h2>
-<div class="card">
-  <p style="margin:0">{{DEAL_TRANSACTION}}</p>
-{{DEAL_TRANSACTION_GAPS}}
-  <div class="foot">{{DEAL_TRANSACTION_SOURCES}}</div>
+     basis -> security. It states what the sources contain; an element no source states is
+     left out, not listed as missing. -->
+<h2 class="section" id="sec-transaction">Transaction summary</h2>
+<div class="card tx">
+  <p style="margin:0;line-height:1.65">{{DEAL_TRANSACTION}}</p>
+  <div class="tx-foot">{{DEAL_TRANSACTION_SOURCES}}</div>
 </div>
 
 </div>
 <div>
 
-<!-- SECURITY SUMMARY — who holds the loan, at what basis, as of period end. The
-     lender-of-record rows restate the EXECUTED LOAN DOCUMENTS; any split across lender
-     vehicles stays UNDETERMINED unless a document states it. Cost at close is par
-     net of any OID. Fair value, enterprise value and any unevidenced split render as not on
-     file inside the amber sourcing notice — never estimated. -->
-<h2 id="sec-security">Security summary <span class="small muted" style="font-weight:400">{{DEAL_SECURITY_ASOF}}</span></h2>
-<div class="card">
-  <div class="tblwrap">
-{{DEAL_SECURITY_TABLE}}
-  </div>
-  <div class="notice"><b>Sourcing:</b> {{DEAL_SECURITY_SOURCING}}</div>
+<!-- SECURITY SUMMARY — who holds the loan and at what basis, as a facts list of what the
+     executed documents state. The holder restates the EXECUTED LOAN DOCUMENTS; any split
+     across lender vehicles stays undetermined unless a document states it. A figure no
+     document states is left out, never estimated. -->
+<h2 class="section" id="sec-security">Security summary</h2>
+<div class="card tx">
+{{DEAL_SECURITY_FACTS}}
+  <div class="tx-foot">{{DEAL_SECURITY_SOURCES}}</div>
 </div>
 
 </div>
 </div>
 
-<!-- CAPITAL STRUCTURE — deduced, never certified: our instrument(s) from the executed
-     documents, every other lender from the borrower's debt schedule with its ranking (a
-     surviving prior lien is NAMED), then an explicit UNATTRIBUTED RESIDUAL row bridging to
-     the model's funded-debt line — a balance the package does not explain is a finding,
-     stated. Debt-like items that are not funded debt sit below the total as memo rows.
-     Equity is book value with its caveat named. -->
-<h2 id="sec-capstructure">Capital structure <span class="small muted" style="font-weight:400">&middot; deduced from the period-end balance sheet and the executed documents</span></h2>
-<div class="card">
-  <div class="tblwrap">
+<!-- CAPITAL STRUCTURE — deduced, never certified: text left (basis, leverage read, sponsor
+     equity at closing), the "Claims on the company" card right (one table of claims at the
+     month end with × EBITDA), the security package below. A closing amount is never compared
+     with a month-end balance. -->
+<h2 class="section" id="sec-capstructure">Capital structure</h2>
+<div class="card cs">
+  <div class="cs-grid">
+    <div class="cs-left">
+{{DEAL_CAP_BASIS}}
+      <p>{{DEAL_LEVERAGE_CONTEXT}}</p>
+{{DEAL_CAP_SPONSOR}}
+    </div>
 {{DEAL_CAPSTRUCTURE}}
   </div>
-  <div class="foot">{{DEAL_LEVERAGE_CONTEXT}}</div>
+{{DEAL_CAP_SECURITY}}
 </div>
 
 </div>
 
 <!-- =========================== TAB: COVENANTS =========================== -->
 <div class="tabpane" id="tab-covenants">
-<h2 style="margin-top:6px">Covenant compliance</h2>
+<h2 class="section" style="margin-top:6px">Covenant compliance</h2>
 <!-- COVENANT STATUS STRIP — repeated at the top of this tab, byte-identical to the Overview
      strip and in the same surrounding markup. -->
 {{COVENANT_STRIP_REPEAT}}
@@ -775,15 +1408,13 @@
      gets no grid seat, no chip and no list, and appears in Flags & follow-ups when broken.
      Breaches and at-risk tests lead. Covenants whose next scheduled test is more than 12
      months out render only in the closing block. -->
-<div class="basis-heading"><h2 id="sec-covenant">Covenant detail &amp; stress</h2> {{COVENANT_BASIS}}</div>
+<div class="basis-heading"><h2 class="section" id="sec-covenant">Covenant detail &amp; stress</h2> {{COVENANT_BASIS}}</div>
 <div class="card">
-  <div class="flow" style="margin-top:0">{{COVENANT_PREAMBLE}}</div>
+  <div class="callout preamble" data-tone="neutral"><span class="body">{{COVENANT_PREAMBLE}}</span></div>
   <div class="tblwrap">
 {{COVENANT_GRID}}
   </div>
   <p class="small">{{COVENANT_OVERALL}}</p>
-
-  <h3 style="margin-top:14px">Not tested within the next 12 months</h3>
 {{COVENANT_FAROUT}}
 </div>
 
@@ -794,7 +1425,7 @@
 
 <!-- FORWARD STRESS — scenarios are DERIVED from the confirmed menu, never invented, and
      every row traces its arithmetic. -->
-<div class="basis-heading"><h2 id="sec-stress">Forward stress</h2> {{STRESS_BASIS}}</div>
+<div class="basis-heading"><h2 class="section" id="sec-stress">Forward stress</h2> {{STRESS_BASIS}}</div>
 <div class="card">
 {{STRESS_FACTS}}
   <div class="foot">{{FORWARD_STRESS}}</div>
@@ -807,42 +1438,45 @@
 <div class="hrow">
 <div>
 <!-- INCOME STATEMENT REVIEW -->
-<h2 id="sec-is">Income statement review{{IS_RQ_SUFFIX}}</h2>
+<h2 class="section" id="sec-is">Income statement review{{IS_RQ_SUFFIX}}</h2>
 <div class="card">
-  <p class="small muted" style="margin:0 0 6px">{{IS_BASIS}}</p>
+  <p class="card-period">{{IS_BASIS}}</p>
   <div class="tblwrap">
 {{IS_TABLE}}
   </div>
-  <h3 style="margin-top:12px">Key observations <span class="small muted" style="font-weight:400;text-transform:none;letter-spacing:0">— year-to-date</span></h3>
+  <h3 class="sub-h">Key observations</h3>
+  <p class="card-period">Year to date</p>
   <ul class="small">
 {{IS_OBSERVATIONS}}
   </ul>
 {{REVENUE_QUALITY}}
 {{REVENUE_QUALITY_NOTES}}
-</div>
+{{IS_SOURCES}}</div>
 
 <!-- CASH FLOW REVIEW -->
-<h2 id="sec-cf">Cash flow review</h2>
+<h2 class="section" id="sec-cf">Cash flow review</h2>
 <div class="card">
-  <p class="small muted" style="margin:0 0 6px">{{CF_BASIS}}</p>
+  <p class="card-period">{{CF_BASIS}}</p>
   <div class="tblwrap">
 {{CF_TABLE}}
   </div>
-  <h3 style="margin-top:12px">Key observations <span class="small muted" style="font-weight:400;text-transform:none;letter-spacing:0">— year-to-date</span></h3>
+  <h3 class="sub-h">Key observations</h3>
+  <p class="card-period">Year to date</p>
   <ul class="small">
 {{CF_OBSERVATIONS}}
   </ul>
-</div>
+{{CF_SOURCES}}</div>
 </div>
 <div>
 <!-- BALANCE SHEET REVIEW -->
-<h2 id="sec-bs">Balance sheet review <span class="small muted" style="font-weight:400">· incl. liquidity &amp; runway, aging and collateral</span></h2>
+<h2 class="section" id="sec-bs">Balance sheet review</h2>
 <div class="card">
-  <p class="small muted" style="margin:0 0 6px">{{BS_BASIS}}</p>
+  <p class="card-period">{{BS_BASIS}}</p>
   <div class="tblwrap">
 {{BS_TABLE}}
   </div>
-  <h3 style="margin-top:12px">Key observations <span class="small muted" style="font-weight:400;text-transform:none;letter-spacing:0">— year-to-date</span></h3>
+  <h3 class="sub-h">Key observations</h3>
+  <p class="card-period">Year to date</p>
   <ul class="small">
 {{BS_OBSERVATIONS}}
   </ul>
@@ -854,7 +1488,7 @@
 {{AGING}}
 {{AGING_READ}}
   <p class="small muted" style="margin-bottom:0">{{COLLATERAL_COVERAGE_CLOSING}}</p>
-</div>
+{{BS_SOURCES}}</div>
 </div>
 </div>
 </div>
@@ -870,11 +1504,9 @@
      traces already cite. A document the report relies on but cannot link is still listed,
      with its location described in words. The registry lists sources; it repeats no
      figures. -->
-<h2 id="sec-files">Source documents <span class="small muted" style="font-weight:400">&middot; every original resource this report rests on</span></h2>
-<div class="card kt">
-  <div class="tblwrap">
+<h2 class="section" id="sec-files">Source documents</h2>
+<div class="cs-card reg-card">
 {{FILES_REGISTRY}}
-  </div>
   <div class="foot">Prepared for analyst review only; no credit recommendation is made.</div>
 </div>
 
@@ -883,7 +1515,7 @@
 <!-- DATA QUALITY — the run's own mechanical notes first, then the analyst's judgment notes,
      in one list. Each note names the figures it affects and what to trust, in plain words
      the credit reader can act on. -->
-<h2 id="sec-data">Data quality</h2>
+<h2 class="section" id="sec-data">Data quality</h2>
 <div class="card">
   <ul class="small" style="margin-top:0">
 {{DATA_QUALITY}}
@@ -893,8 +1525,7 @@
 </div>
 
 <!-- FLAGS -->
-<h2 id="sec-flags">Flags &amp; follow-ups</h2>
-<p class="small muted" style="margin:0 0 10px">Ordered in three tiers — covenant-touching items first, then missing required deliverables, then everything else; within each tier, dollar-valued items sort largest first, unvalued items follow.</p>
+<h2 class="section" id="sec-flags">Flags &amp; follow-ups</h2>
 
 <div class="card">
   <ol>
@@ -906,7 +1537,7 @@
 </div>
 
 <footer>
-  Sources: internal deal files — {{FOOTER_SOURCES}}. Objective figures trace to the monthly financials model and to the archived analysis outputs kept beside it. Interpretive views (watchlist / trajectory) are provisional and require analyst sign-off. This report was generated for analyst review only and has not been sent or shared anywhere.
+  Sources: every document this report rests on, each with its link, is listed under <a class="jumpname" href="#sec-files">Source documents <span class="arw">&#8599;</span></a>.
 </footer>
 </div>
 <script>
@@ -978,10 +1609,14 @@ const YOY={}; Object.entries(TREND.yoy||{}).forEach(([k,v])=>{YOY[k]={prior:onAx
    EBITDA line takes the name the files give it, "Adjusted EBITDA" where the package reports
    its only EBITDA so. */
 const HAS_ADJ=(TREND.adj_formula||[]).length>0, EBW=TREND.event_ebitda||'EBITDA';
-/* EBITDA is one darker blue, a loss included: the bar below the zero line says it.
-   The tooltip outlines each swatch, so the blue reads on its navy ground. */
-const C={rev:'#E0DEE9', eb:'#1f7a4d', adj:'#155C39', ebm:'#8a5d09',
-         amd:'#5027F1', adv:'#170B41'};
+/* The series and flag colours are the design system's tokens, so the chart follows the
+   theme: el() below hands a var() fill or stroke to the style, where it resolves.
+   EBITDA is one colour, a loss included: the bar below the zero line says it. The flags are
+   what the reader clicks, so the amendments take the brand ink. */
+const C={rev:'var(--memo-rev)', eb:'var(--memo-ebitda)', adj:'var(--memo-adj)', ebm:'var(--memo-margin)',
+         amd:'var(--brand-ink)', adv:'var(--primary)'};
+/* The ink of a flag's label, on its own colour. */
+const ON={amd:'var(--brand-foreground)', adv:'var(--primary-foreground)'};
 /* THE AMENDMENT FLAGS. One per amendment or waiver signed inside the window,
    on its month, labelled A-5 for the Fifth Amendment, W-1 for the first waiver. */
 const AMD=(TREND.amendments||[]).filter(a=>a&&typeof a.index==='number'&&a.index>=0&&a.index<n);
@@ -1028,8 +1663,10 @@ const NS="http://www.w3.org/2000/svg";
 const W=1100,padL=58,padR=52,padB=40,ih=5*50, iw=W-padL-padR; /* the plot height, written as a product so the page holds no stray figure */
 let cw=iw/Math.max(VIEW,1);   /* a column narrows as the range grows */
 const x=i=>padL+(i-V0+0.5)*cw;
-function el(t,a){const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);return e;}
-function txt(x0,y0,s,a){const t=el("text",Object.assign({x:x0,y:y0},a||{})); t.textContent=s; return t;}
+/* A var() colour does not resolve as an SVG attribute, so fill and stroke given as a token go to the style. */
+const viaStyle=(k,v)=>(k==='fill'||k==='stroke')&&typeof v==='string'&&v.indexOf('var(')===0;
+function el(t,a){const e=document.createElementNS(NS,t);for(const k in a){if(viaStyle(k,a[k])) e.style[k]=a[k]; else e.setAttribute(k,a[k]);}return e;}
+function txt(x0,y0,s,a){a=Object.assign({},a||{}); /* at least 11px on screen, whatever width the chart is drawn at; a flag glyph keeps its size */ if(a["font-size"]!=null&&!a["data-glyph"]){const w=svg.getBoundingClientRect().width; a["font-size"]=Math.max(+a["font-size"],11*(w>0?W/w:1));} const t=el("text",Object.assign({x:x0,y:y0},a)); t.textContent=s; return t;}
 const svg=document.getElementById("chart"), tt=document.getElementById("tt"), tp=document.getElementById("tt-pin");
 
 function niceDom(min,max){
@@ -1061,7 +1698,7 @@ function layout(){
           row=ends[adv?'adv':'amd'];
     let lvl=0; while(row[lvl]!=null&&row[lvl]>ax-fw/2-2) lvl++;
     row[lvl]=ax+fw/2;
-    return {e,adv,lbl,fw,ax,lvl,col:adv?C.adv:C.amd};
+    return {e,adv,lbl,fw,ax,lvl,col:adv?C.adv:C.amd,ink:adv?ON.adv:ON.amd};
   });
   AMD_LV=ends.amd.length; ADV_LV=ends.adv.length;
   FLAGS.forEach(f=>{if(f.adv) f.lvl+=AMD_LV;});
@@ -1112,20 +1749,16 @@ function evHead(e,alone){
   const said=undated(e)?`${escH(e.label)} · funding date not on file`
     :e.kind==='advance'?`${escH(e.date)} · ${escH(e.label)}`
     :`${escH(e.label)} · ${escH(e.short_name||kindWord(e))} · ${escH(e.date)}`;
-  return `<div class="ttm"${alone?'':' style="color:#EDE9FB;margin-top:6px;border-top:1px solid rgba(255,255,255,.2);padding-top:5px"'}>${said}</div>`;
+  return `<div class="ttm${alone?'':' ev-sub'}">${said}</div>`;
 }
+function moreTerms(e){ if(e.terms&&(((e.terms.rows||[]).length)||((e.terms.other||[]).length))) return true; const t=document.getElementById('trend-evt-'+e.k); if(!t) return false; if(t.querySelector('.srclink,.srcmiss')) return true; if([...t.querySelectorAll('.trc[data-hops]')].some(s=>s.getAttribute('data-hops')!=='[]')) return true; return t.querySelectorAll('.tev-adv tr').length>1; }
 function evHtml(e,alone){
   let h=evHead(e,alone);
   if(e.date_note) h+=`<div class="ttr tt-other">${escH(e.date_note)}</div>`;
   if(e.name&&e.kind==='advance') h+=`<div class="ttr"><span>${escH(e.name)}</span></div>`;
   /* LTM lines the model cannot give, and no document stated, fold into one: "LTM revenue,
      revenue growth, EBITDA: not in the model (model starts Jan '23)". */
-  const lines=e.lines||[], gone=lines.filter(l=>l.value==null&&!l.stated&&l.short==='not in the model'&&/^LTM /.test(l.label));
-  const fold=gone.length>1;
-  if(fold) h+=row(null,gone.map((l,k)=>escH(k?l.label.replace(/^LTM /,''):l.label)).join(', '),
-    `not in the model${L<n?` (model starts ${escH(M[L])})`:''}`);
-  lines.forEach(l=>{if(!(fold&&gone.includes(l))) h+=row(null,escH(l.label),escH(lineWithStated(l)),
-    debtSum(lines,l)||adjTip(l.formula,l.label,l.value));});
+  /* Only the lines the sources give a figure for (show what the sources contain). */ const lines=e.lines||[]; lines.filter(l=>l.value!=null||l.stated).forEach(l=>{ h+=row(null,escH(l.label),escH(lineWithStated(l)), debtSum(lines,l)||adjTip(l.formula,l.label,l.value));});
   const t=e.terms;
   if(t&&(t.rows||[]).length){
     /* Every row prints its value before and after; the third column says what changed. An
@@ -1138,7 +1771,7 @@ function evHtml(e,alone){
     const o=t.other||[];
     if(o.length) h+=`<div class="ttr tt-other">${o.map(c=>`${escH(c.what)}: ${escH(c.text)}`).join(' · ')}</div>`;
   }
-  return h+`<div class="ttr"><a class="tt-more" data-k="${e.k}">Full terms</a></div>`;
+  return h+(moreTerms(e)?`<div class="ttr"><a class="tt-more" data-k="${e.k}">Full terms</a></div>`:'');
 }
 /* A month's lines: each line and its figure, then its YoY row: the change,
    muted, then the same month a year earlier right under the figure, "(-12.3%) $11.40M", or
@@ -1258,7 +1891,7 @@ function placeOnPlot(b,k){
         f=svg.querySelector(`g.tev-flag[data-k="${k}"] rect`), fr=f&&f.getBoundingClientRect(),
         fx=fr?fr.left+fr.width/2:sr.left+sr.width/2, w=b.offsetWidth,
         step=[...OPEN.values()].filter(o=>o.classList.contains('onplot')).length*28;
-  const l=fx+14+w<=sr.right?fx+14:Math.max(sr.left,fx-14-w);
+  const l=Math.min(fx+14+w<=sr.right?fx+14:Math.max(sr.left,fx-14-w), document.documentElement.clientWidth-16-w);   /* never past the screen's right gutter */
   b.style.left=(l-rr.left)+'px'; b.style.top=((fr?fr.bottom:sr.top)+8+step-rr.top)+'px';
 }
 function openEvent(e,ev){
@@ -1270,8 +1903,7 @@ function openEvent(e,ev){
   b.innerHTML=CLOSE_X+evHtml(e,true);
   b.querySelector('.ttm').title='Drag to move';
   boxes.appendChild(b);
-  if(e.kind==='advance'){b.classList.add('adv'); park(b); b.classList.add('parked');}
-  else {placeOnPlot(b,e.k); b.classList.add('onplot');}
+  if(e.kind==='advance') b.classList.add('adv'); placeOnPlot(b,e.k); b.classList.add('onplot'); /* on the plot, inside the chart card */
   OPEN.set(e.k,b); markFlags(); drawLeaders();
 }
 boxes.addEventListener('click',ev=>{
@@ -1321,13 +1953,13 @@ function render(){
   while(svg.firstChild) svg.removeChild(svg.firstChild);
   for(let g=0;g<=4;g++){
     const f=g/4, yy=padT+ih-f*ih;
-    svg.appendChild(el("line",{x1:padL,y1:yy,x2:W-padR,y2:yy,stroke:"#F2F1F6"}));
-    if(HAS_MONEY) svg.appendChild(txt(padL-7,yy+4,((mn+f*(mx-mn))/1e6).toFixed(1)+'M',{"text-anchor":"end","font-size":10,fill:"#6E6E72"}));
+    svg.appendChild(el("line",{x1:padL,y1:yy,x2:W-padR,y2:yy,stroke:"var(--chart-grid)"}));
+    if(HAS_MONEY) svg.appendChild(txt(padL-7,yy+4,(v=>(v<0?'−$':'$')+Math.abs(v).toFixed(svg.getBoundingClientRect().width<500?0:1)+'M')((mn+f*(mx-mn))/1e6),{"text-anchor":"end","font-size":10,fill:"var(--muted-foreground)"}));
   }
-  if(mn<0) svg.appendChild(el("line",{x1:padL,y1:y(0),x2:W-padR,y2:y(0),stroke:"#DBD9E5"}));
+  if(mn<0) svg.appendChild(el("line",{x1:padL,y1:y(0),x2:W-padR,y2:y(0),stroke:"var(--border-strong)"}));
   /* The lead months in view, drawn empty. */
   const leadEnd=Math.min(L,V0+VIEW);
-  if(leadEnd>V0) svg.appendChild(el("rect",{x:x(V0)-cw/2,y:padT,width:(leadEnd-V0)*cw,height:ih,fill:"#F4F3F8"}));
+  if(leadEnd>V0) svg.appendChild(el("rect",{x:x(V0)-cw/2,y:padT,width:(leadEnd-V0)*cw,height:ih,fill:"var(--muted)"}));
   const bw=cw*0.72, ew=cw*0.38, z=y(0);
   for(let i=V0;i<V0+VIEW;i++){
     if(has(REV[i])){const yv=y(REV[i]); svg.appendChild(el("rect",{x:x(i)-bw/2,y:Math.min(yv,z),width:bw,height:Math.abs(z-yv),fill:C.rev,rx:1}));}
@@ -1336,7 +1968,7 @@ function render(){
   }
   if(inView(BB)){
     const bb=x(BB)-cw/2;
-    svg.appendChild(el("line",{x1:bb,y1:padT,x2:bb,y2:padT+ih,stroke:"#b23a2c","stroke-dasharray":"5 4","stroke-width":1.2,opacity:.55}));
+    svg.appendChild(el("line",{x1:bb,y1:padT,x2:bb,y2:padT+ih,stroke:"var(--muted-foreground)","stroke-dasharray":"5 4","stroke-width":1.2,opacity:.6}));
   }
   let d="",pen=false;
   for(let i=V0;i<V0+VIEW;i++){if(!has(EBM[i])){pen=false;continue;} d+=(pen?"L":"M")+x(i)+" "+yr(EBM[i]); pen=true;}
@@ -1348,24 +1980,22 @@ function render(){
   for(let i=V0;i<V0+VIEW;i++) if(has(EBM[i])){
     const cy=yr(EBM[i]), ly=cy<padT+14?cy+13:cy-6;
     svg.appendChild(el("circle",{cx:x(i),cy,r:2,fill:C.ebm}));
-    if(last&&x(i)-last.x<30&&Math.abs(ly-last.y)<11) continue;
+    if(last&&x(i)-last.x<38*(W/(svg.getBoundingClientRect().width||W))&&Math.abs(ly-last.y)<16*(W/(svg.getBoundingClientRect().width||W))) continue;
     last={x:x(i),y:ly};
     svg.appendChild(txt(x(i),ly,fmtP(EBM[i]),{"text-anchor":"middle","font-size":9,
-      "font-weight":700,fill:C.ebm,stroke:"#fff","stroke-width":3,"paint-order":"stroke","stroke-linejoin":"round",class:"ebm-v"}));
+      "font-weight":700,fill:C.ebm,stroke:"var(--card)","stroke-width":3,"paint-order":"stroke","stroke-linejoin":"round",class:"ebm-v"}));
   }
 
   /* Each event's month: a rule through the plot and a flag on it. An amendment flag reads
      its label; an advance flag reads $. Its hover names it; a click opens its box.
      Each row of flags is named in the margin. */
-  [[0,AMD_LV,'Amendments'],[AMD_LV,ADV_LV,'Advances']].forEach(([lv,k,name])=>{
-    if(k) svg.appendChild(txt(2,padT-6-lv*13,name,{"font-size":8,fill:"#6E6E72"}));
-  });
+  /* The flag rows carry no margin label: the legend names them. */
   FLAGS.forEach(f=>{
     const fy=padT-15-f.lvl*13;
     svg.appendChild(el("line",Object.assign({x1:f.ax,y1:fy+12,x2:f.ax,y2:padT+ih,stroke:f.col,"stroke-width":1.2,opacity:.7},f.adv?{"stroke-dasharray":"3 2"}:{})));
     const g=el("g",{style:"cursor:pointer",class:"tev-flag"+(OPEN.has(f.e.k)?" on":""),"data-k":f.e.k});
     g.appendChild(el("rect",{x:f.ax-f.fw/2,y:fy,width:f.fw,height:12,rx:2,fill:f.col}));
-    g.appendChild(txt(f.ax,fy+9,f.lbl,{"text-anchor":"middle","font-size":9,"font-weight":700,fill:"#fff"}));
+    g.appendChild(txt(f.ax,fy+9,f.lbl,{"text-anchor":"middle","font-size":9,"font-weight":700,fill:f.ink,"data-glyph":1}));
     const ttl=el("title",{}); ttl.textContent=(undated(f.e)?f.e.label+' · funding date not on file · shown at '+f.e.date
       :f.e.date+' · '+f.e.label)+(f.e.short_name?' · '+f.e.short_name:''); g.appendChild(ttl);
     g.addEventListener("click",ev=>openEvent(f.e,ev));
@@ -1375,17 +2005,17 @@ function render(){
   /* The lead months' label, over the rules that cross them. */
   if(leadEnd-V0>=3){
     const cx=x(V0)-cw/2+(leadEnd-V0)*cw/2, cy=padT+ih/2;
-    svg.appendChild(el("rect",{x:cx-70,y:cy-20,width:140,height:34,rx:4,fill:"#F4F3F8",opacity:.94}));
-    svg.appendChild(txt(cx,cy-6,"Before the model",{"text-anchor":"middle","font-size":11,fill:"#6E6E72","font-weight":700}));
-    svg.appendChild(txt(cx,cy+9,"it starts "+M[L],{"text-anchor":"middle","font-size":10,fill:"#6E6E72"}));
+    svg.appendChild(el("rect",{x:cx-70,y:cy-20,width:140,height:34,rx:4,fill:"var(--muted)",opacity:.94}));
+    svg.appendChild(txt(cx,cy-6,"Before the model",{"text-anchor":"middle","font-size":11,fill:"var(--muted-foreground)","font-weight":700}));
+    svg.appendChild(txt(cx,cy+9,"it starts "+M[L],{"text-anchor":"middle","font-size":10,fill:"var(--muted-foreground)"}));
   }
   /* A month label on every second column, or fewer on a long range, counted back from the
      last in view. */
-  const every=Math.max(2,Math.ceil(44/cw));
+  const every=Math.max(2,Math.ceil(46*(W/(svg.getBoundingClientRect().width||W))/cw));   /* about 46px apart on screen */
   for(let i=V0;i<V0+VIEW;i++){ if((V0+VIEW-1-i)%every===0){
-    svg.appendChild(txt(x(i),H-padB+16,M[i],{"text-anchor":"middle","font-size":9,fill:"#6E6E72"}));}}
+    svg.appendChild(txt(x(i),H-padB+16,M[i],{"text-anchor":"middle","font-size":9,fill:"var(--muted-foreground)"}));}}
 
-  guide=el("line",{x1:0,y1:padT,x2:0,y2:padT+ih,stroke:"#222222","stroke-width":1,opacity:0});
+  guide=el("line",{x1:0,y1:padT,x2:0,y2:padT+ih,stroke:"var(--foreground)","stroke-width":1,opacity:0});
   svg.appendChild(guide);
   const cap=el("rect",{x:padL,y:padT,width:iw,height:ih,fill:"transparent"}); svg.appendChild(cap);
   const colAt=ev=>{const r=svg.getBoundingClientRect(), sx=(ev.clientX-r.left)*(W/r.width);
@@ -1417,7 +2047,7 @@ function render(){
   document.getElementById("axisnote").textContent=(TREND.notes&&TREND.notes.chart)||'';
   drawLeaders();
 }
-render();
+render(); { let rz=0, lastW=0; window.addEventListener("resize",()=>{ clearTimeout(rz); rz=setTimeout(()=>{ const w=svg.getBoundingClientRect().width; if(w&&w!==lastW){ lastW=w; render(); } },150); }); }
 /* THE RANGE AND THE SLIDER. From and To set the months on view, any
    length, the latest 18 by default; the slider moves a range of that length back to the
    first advance. Each follows the other. Printed, the chart shows the latest 18 months. */
@@ -1488,11 +2118,6 @@ render();
       if(!e.target.closest('#chart')) pop.hidden=true;
     });
   }
-  const btn=document.getElementById('trend-srcbtn'), src=document.getElementById('trend-src');
-  if(btn&&src) btn.addEventListener('click',()=>{
-    src.hidden=!src.hidden; btn.setAttribute('aria-expanded',String(!src.hidden));
-    btn.textContent=src.hidden?'Show sources':'Hide sources';
-  });
 })();
 </script>
 <script>
@@ -1500,8 +2125,9 @@ render();
 // nothing bare-navigates and nothing looks like a hyperlink. Trace data lives in invisible
 // spans; the container is the control:
 //  - span.trc: computed figure — data-calc (context), data-steps (labeled value lines,
-//    result last), data-hops (JSON [{t, h}]; h:null renders plain text when the store link
-//    is unresolved, per the degradation contract).
+//    result last), data-hops (JSON [{t, h, m}]; h:null renders plain text when the store link
+//    is unresolved, per the degradation contract; m:true is our own model, printed greyed
+//    under the borrower's document).
 //  - span.srclink / span.srcmiss: DIRECT-source figure — the box is titled "Source" and shows
 //    the citation only (the title attribute carries the file + where in it) with the file link
 //    inside (srcmiss: named, no link). No boilerplate.
@@ -1512,7 +2138,7 @@ render();
 // chip; prose → .pmark on the span (the only text-level marker). The open container keeps a
 // .trc-sel highlight while its box is shown; Esc or click-away closes.
 (function(){
-  var pop=document.createElement('div');pop.id='trcpop';document.body.appendChild(pop);
+  var pop=document.createElement('div');pop.id='trcpop';pop.className='popover trace-pop';document.body.appendChild(pop);
   var sel=null;
   var announcement=document.createElement('div');
   announcement.setAttribute('role','status');announcement.setAttribute('aria-live','polite');
@@ -1554,12 +2180,107 @@ render();
   classify(document);
   function hide(){pop.style.display='none';if(sel){sel.classList.remove('trc-sel');sel=null}}
   function parse(s){try{return JSON.parse(s||'[]')}catch(_){return []}}
+  function hopsOf(s){return window.hopRows(parse(s))}
   function fileName(href){try{return decodeURIComponent(href.split('/').pop())}catch(_){return href}}
-  function render(anchor,calc,steps,hops,label){
+  /* Every figure box has one layout: a title (the figure and its period, or
+     "X: A vs B" for a comparison), an optional muted subtitle, the figure rows with
+     the result ruled off last, one line saying how the figure is made, then SOURCES:
+     one link per borrower file, newest first, a short name on the left and the cells
+     each input was read from on the right (the exact file name on hover), and one
+     greyed line for our model with its cells. A blank figure's box says why it is
+     blank and names no source. */
+  var MON={Jan:0,Feb:1,Mar:2,Apr:3,May:4,Jun:5,Jul:6,Aug:7,Sep:8,Oct:9,Nov:10,Dec:11};
+  function monthKey(m){var x=/^([A-Z][a-z]{2}) (\d{4})$/.exec(m||'');return x?(+x[2])*12+MON[x[1]]:-1}
+  function cellRange(cells){
+    var parsed=[],out=[];
+    for(var i=0;i<cells.length;i++){var m=/^([A-Z]{1,3})(\d+)$/.exec(cells[i]);if(!m)return cells.join(', ');parsed.push([m[1],+m[2]])}
+    parsed.sort(function(a,b){return a[0].length-b[0].length||(a[0]<b[0]?-1:a[0]>b[0]?1:a[1]-b[1])});
+    parsed.forEach(function(p){var l=out[out.length-1];if(l&&l[0]===p[0]&&l[2]===p[1]-1)l[2]=p[1];else if(!(l&&l[0]===p[0]&&l[2]===p[1]))out.push([p[0],p[1],p[1]])});
+    return out.map(function(r){return r[1]===r[2]?r[0]+r[1]:r[0]+r[1]+':'+r[0]+r[2]}).join(', ');
+  }
+  function splitCells(c){return String(c||'').split(/,\s*/).filter(Boolean)}
+  /* the input's name beside its cells; "Reported EBITDA" reads "EBITDA" when the
+     formula line above already names it in full */
+  function inputName(i,formula){return /^Reported /.test(i)&&formula&&formula.indexOf(i)>-1?i.replace(/^Reported /,''):i}
+  var MNAME=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  function monthOf(p){var x=/^(\d{4})-(\d{2})/.exec(p||'');return x?MNAME[+x[2]-1]+' '+x[1]:''}
+  /* months as a reader scans them: Jul 2025–Jun 2026, or runs split by a comma */
+  function monthSpan(ps){
+    var ks=ps.map(function(p){var x=/^(\d{4})-(\d{2})/.exec(p||'');return x?(+x[1])*12+(+x[2]-1):null}).filter(function(k){return k!=null}).sort(function(a,b){return a-b});
+    var runs=[];ks.forEach(function(k){var r=runs[runs.length-1];if(r&&k===r[1]+1)r[1]=k;else if(!(r&&k===r[1]))runs.push([k,k])});
+    function w(k){return MNAME[k%12]+' '+Math.floor(k/12)}
+    return runs.map(function(r){return r[0]===r[1]?w(r[0]):w(r[0])+'–'+w(r[1])}).join(', ');
+  }
+  /* the input's name and where it was read: "EBITDA B6", "Ending debt: cell not identified" */
+  function inputSaid(x,formula){
+    var name=x.i?inputName(x.i,formula):'';
+    return name&&/^(some )?cells? not/.test(x.c||'')?name+': '+x.c:[name,x.c||''].filter(Boolean).join(' ');
+  }
+  function sourceLines(hops,formula){
+    var files=[],fk={},series=[],model=[],mk={},lines=[];
+    hops.forEach(function(h){
+      if(!h)return;
+      if(Array.isArray(h.months)&&h.months.length){
+        var sr={i:h.i||'',t:h.t,c:h.c,months:h.months.map(function(m){return {t:m.t,h:m.h,p:m.p||'',f:m.f}})};
+        series.push(sr);lines.push({series:sr});return;
+      }
+      if(h.m){
+        var k=(h.n||h.t)+'|'+(h.h||'');
+        if(!mk[k]){mk[k]={n:h.n||h.t,h:h.h,f:h.f,cp:{}};model.push(mk[k]);lines.push({model:mk[k]})}
+        (h.cp||[]).forEach(function(p){var s=mk[k].cp[p[0]]||(mk[k].cp[p[0]]=[]);splitCells(p[1]).forEach(function(c){if(s.indexOf(c)<0)s.push(c)})});
+        return;
+      }
+      if(h.n){
+        var key=(h.h||'')+'|'+h.n;
+        if(!fk[key]){fk[key]={n:h.n,h:h.h,f:[],ins:[],p:h.p||''};files.push(fk[key])}
+        var g=fk[key];if(h.f&&g.f.indexOf(h.f)<0)g.f.push(h.f);if((h.p||'')>g.p)g.p=h.p;
+        if(!g.ins.some(function(x){return x.i===(h.i||'')&&x.c===(h.c||'')}))g.ins.push({i:h.i||'',c:h.c||'',f:h.f||''});
+        return;
+      }
+      lines.push({text:h});
+    });
+    /* An input read month by month prints as one line of month links. A file that
+       supplies the same input for one month (a revised file, the current month's
+       package) joins that list as its month, its own file name on hover; whatever
+       else the file supplies stays on its own line. */
+    series.forEach(function(sr){
+      files.forEach(function(g){
+        g.ins=g.ins.filter(function(x){
+          if(!(x.i===sr.i||(!x.i&&series.length===1))||!g.p||/not identified/.test(x.c))return true;
+          sr.months.push({t:monthOf(g.p),h:g.h,p:g.p,f:[x.f,x.c].filter(Boolean).join(' · ')});
+          return false;
+        });
+      });
+      sr.months.sort(function(a,b){return a.p<b.p?-1:a.p>b.p?1:0});
+    });
+    files=files.filter(function(g){return g.ins.length});
+    files.sort(function(a,b){return a.p===b.p?0:(a.p<b.p?1:-1)});
+    return {files:files,lines:lines};
+  }
+  function srcLink(name,right,href,title,cls){
+    var a=document.createElement(href?'a':'span');a.className='tsrc-a'+(cls?' '+cls:'');
+    if(href){a.target='_blank';a.rel='noopener';a.href=href}
+    if(title)a.title=title;
+    var l=document.createElement('span');l.textContent=name;a.appendChild(l);
+    var r=document.createElement('small');r.textContent=[right,href?'↗':''].filter(Boolean).join(' ');a.appendChild(r);
+    return a;
+  }
+  function modelRight(cp){
+    var months=Object.keys(cp).sort(function(a,b){return monthKey(b)-monthKey(a)});
+    if(months.length>3){
+      var all=[];months.forEach(function(m){cp[m].forEach(function(c){if(all.indexOf(c)<0)all.push(c)})});
+      var ks=months.filter(function(m){return monthKey(m)>=0});
+      return [ks.length?ks[ks.length-1]+'–'+ks[0]:'',cellRange(all)].filter(Boolean).join(' ');
+    }
+    return months.map(function(m){return [m,cellRange(cp[m])].filter(Boolean).join(' ')}).filter(Boolean).join(' · ');
+  }
+  function render(anchor,o){
     hide();
     pop.textContent='';
-    var t=document.createElement('div');t.className='tlbl';t.textContent=label||'How this figure was arrived at';pop.appendChild(t);
-    (Array.isArray(calc)?calc:[calc]).forEach(function(cl){if(!cl)return;var c=document.createElement('div');c.className='tcalc';c.textContent=cl;pop.appendChild(c)});
+    function add(cls,text,tag){if(!text)return null;var d=document.createElement(tag||'div');d.className=cls;d.textContent=text;pop.appendChild(d);return d}
+    add('tlbl',o.title||'How this figure was arrived at');
+    add('tsub',o.sub);
+    var steps=o.steps||[];
     if(steps.length){
       var tb=document.createElement('table');tb.className='tsteps';
       steps.forEach(function(s,i){
@@ -1570,12 +2291,44 @@ render();
       });
       pop.appendChild(tb);
     }
-    hops.forEach(function(h){
-      var a=document.createElement(h.h?'a':'span');a.className='thop';
-      if(h.h){a.target='_blank';a.rel='noopener';a.href=h.h;a.textContent=h.t+' \u2197'}
-      else{a.textContent=h.t}
-      pop.appendChild(a);
-    });
+    (o.lines||[]).forEach(function(cl){add('tcalc',cl)});
+    var hops=o.hops||[];
+    if(hops.length){
+      var box=document.createElement('div');box.className='tsrc';
+      var head=document.createElement('div');head.className='tsrc-h';head.textContent='Sources';box.appendChild(head);
+      var s=sourceLines(hops,(o.lines||[]).join(' '));
+      s.files.forEach(function(f){
+        /* one file read on several sheets: its name once, then the sheets */
+        var names=[],sheets=[];
+        f.f.forEach(function(x){var i=x.indexOf(' \u00b7 '),n=i<0?x:x.slice(0,i),w=i<0?'':x.slice(i+3);
+          if(names.indexOf(n)<0)names.push(n);if(w&&sheets.indexOf(w)<0)sheets.push(w)});
+        var inputs=(o.lines||[]).join(' ');
+        box.appendChild(srcLink(f.n,f.ins.map(function(x){return inputSaid(x,inputs)}).filter(Boolean).join(' \u00b7 '),f.h,[names.join(', '),sheets.join(', ')].filter(Boolean).join(' \u00b7 ')));
+      });
+      s.lines.forEach(function(x){
+        if(x.series){
+          /* one input over many months: its name and span, then each month's file */
+          var sr=x.series,cells=[];sr.months.forEach(function(m){var c=(m.f||'').split(' · ').pop();if(/^[A-Z]{1,3}\d/.test(c)&&cells.indexOf(c)<0)cells.push(c)});
+          var hd=srcLink([sr.i,monthSpan(sr.months.map(function(m){return m.p}))].filter(Boolean).join(', ')||sr.t,cells.join(', '),null,null,'tsrc-series');
+          box.appendChild(hd);
+          var row=document.createElement('span');row.className='thop-months';
+          sr.months.forEach(function(m){
+            var a=document.createElement(m.h?'a':'span');a.className='thop-month';
+            if(m.f)a.title=m.f;
+            if(m.h){a.target='_blank';a.rel='noopener';a.href=m.h;a.textContent=m.t+' ↗'}else a.textContent=m.t;
+            row.appendChild(a);
+          });
+          box.appendChild(row);
+        }else if(x.model){
+          box.appendChild(srcLink(x.model.n,modelRight(x.model.cp),x.model.h,x.model.f,'tsrc-model'));
+        }else{
+          var t=x.text,el=document.createElement(t.h?'a':'span');el.className='thop';
+          if(t.h){el.target='_blank';el.rel='noopener';el.href=t.h;el.textContent=t.t+' ↗'}else el.textContent=t.t;
+          box.appendChild(el);
+        }
+      });
+      pop.appendChild(box);
+    }
     sel=anchor;sel.classList.add('trc-sel');
     pop.style.display='block';
     var r=anchor.getBoundingClientRect(),
@@ -1584,12 +2337,45 @@ render();
     announcement.textContent='';
     requestAnimationFrame(function(){announcement.textContent=pop.textContent});
   }
+  /* A figure with no stated method was copied as the borrower reported it. The line
+     says from where: the file linked in the box, or, when the box links none, that
+     the memo holds no link to that file. It never points at a file the box lacks. */
+  function asReported(hops){
+    return hops.some(function(h){return h&&(h.h||(h.months||[]).some(function(m){return m.h}))})
+      ?'As reported: transcribed from the file linked below.'
+      :'As reported: transcribed as the borrower reported it. This memo holds no link to that file.';
+  }
+  /* The figure a box is about: its own title when it carries one, else the row and
+     column it sits in, else the heading it is, else the chip's own words. */
+  /* a row's name: the first thing in its label cell, not the note printed under it */
+  function leadText(c){
+    var n=Array.from(c.childNodes).find(function(x){return x.textContent.trim()});
+    return (n||c).textContent.trim().replace(/\s+/g,' ');
+  }
+  function titleOf(s,anchor){
+    if(s&&s.dataset.title)return s.dataset.title;
+    var cell=anchor.closest('td,th'),table=anchor.closest('table');
+    if(cell&&table){
+      var tr=cell.parentElement,label=tr.cells[0]&&tr.cells[0]!==cell?leadText(tr.cells[0]):'';
+      var head=table.tHead&&table.tHead.rows[0]?table.tHead.rows[0].cells[cell.cellIndex]:null;
+      var col=head&&head!==cell&&cell.cellIndex>0?head.textContent.trim():'';
+      if(cell.tagName==='TH')return cell.textContent.trim();
+      return [label,col].filter(Boolean).join(', ')||cell.textContent.trim();
+    }
+    var chip=anchor.closest('.cc');
+    if(chip){var said=chip.textContent.replace(s?s.textContent:'','').trim().replace(/\s+/g,' ');return said.length<=80?said:''}
+    return '';
+  }
   function open(s,anchor){
     if(s.classList.contains('srclink')||s.classList.contains('srcmiss')){
-      var hops=s.dataset.href?[{t:'Open: '+fileName(s.dataset.href),h:s.dataset.href}]:[];
-      render(anchor,[s.getAttribute('title')||''],[],hops,'Source');
+      var src=parse(s.dataset.src||'null')||{};
+      var hop=s.dataset.href||src.f?[{n:src.n||fileName(s.dataset.href||''),c:src.c,f:src.f||(s.dataset.href?fileName(s.dataset.href):''),h:s.dataset.href||null}]:[];
+      var label=titleOf(null,anchor),text=s.textContent.trim().replace(/\s+/g,' ');
+      render(anchor,{title:label&&label!==text?label:(text.length<=80?text:'Source'),
+                     lines:[src.q!=null?src.q:(s.getAttribute('title')||'')],hops:hop});
     }else{
-      render(anchor,s.dataset.calc,parse(s.dataset.steps),parse(s.dataset.hops));
+      render(anchor,{title:titleOf(s,anchor),sub:s.dataset.sub,lines:[s.dataset.calc],
+                     steps:parse(s.dataset.steps),hops:hopsOf(s.dataset.hops)});
     }
   }
   document.addEventListener('click',function(e){
@@ -1621,12 +2407,27 @@ render();
     var ci=cell.cellIndex;
     if(ci===0){for(var i=1;i<head.length;i++)if(head[i].className.indexOf('spot')>=0)ci=i}
     var hs=head[ci]?head[ci].querySelector('span.trc'):null;
-    var method=tr.dataset.method||'As reported \u2014 from the package below; no calculation.';
+    /* A blank cell was not arrived at: its box says why it is blank, under the
+       row and column it sits in, and names no method and no source. */
+    if(cell.hasAttribute('data-gap')){
+      render(cell,{title:'Why this figure is not shown',
+                   lines:[tr.cells[0].textContent.trim()+' \u00b7 '+(head[ci]?head[ci].textContent.trim():''),cell.dataset.calc]});
+      return;
+    }
+    var hops=cell.dataset.hops?hopsOf(cell.dataset.hops):(hs?hopsOf(hs.dataset.hops):[]);
+    /* One line says how the figure was made: the cell's own sentence when it carries one,
+       else the row's method. The statement tables state the method once, on the row; a
+       cell carries only what is particular to its figure (a total column's arithmetic,
+       or why the figure is not shown). A row with neither says
+       where the figure was copied from, and only names a file when the box links one. */
+    var method=cell.dataset.calc||tr.dataset.method||asReported(hops);
     var isSpot=head[ci]&&head[ci].className.indexOf('spot')>=0;
     var own=parse(cell.dataset.steps);
     var steps=own.length?own:(isSpot?parse(tr.dataset.steps):[]);
-    render(cell,[tr.cells[0].textContent.trim()+' \u00b7 '+(head[ci]?head[ci].textContent.trim():''),method,cell.dataset.calc||(hs?hs.dataset.calc:null)],
-           steps,cell.dataset.hops?parse(cell.dataset.hops):(hs?parse(hs.dataset.hops):[]));
+    /* The column heading's own sentence (which month, which window) is the title's
+       period or the cell's subtitle now, so it is not repeated as a line. */
+    render(cell,{title:cell.dataset.title||[tr.cells[0].textContent.trim(),head[ci]?head[ci].textContent.trim():''].filter(Boolean).join(', '),
+                 sub:cell.dataset.sub,lines:[method],steps:steps,hops:hops});
   });
   document.addEventListener('focusin',function(e){
     var table=e.target.closest('table');
@@ -1761,34 +2562,59 @@ render();
     if(cell.cmp==null)  return '';
     return row.unit==='pct' ? bps(cell.cmp)+' bps' : pct(cell.cmp);
   }
-  /* operand lines for the trace box — the same shape data-steps uses elsewhere */
+  /* The trace box for one cell: its title (the measure and its period, or "X: A vs B"
+     when the column compares two windows), a muted subtitle naming the comparison,
+     and the figure rows -- the reported window first, then the window it is set
+     against, then the change. */
+  function base(col){ return col.plan ? 'Budget '+span(col.months) : span(col.months); }
+  function boxTitle(view,row,col,cell){
+    if(view.kind==='change')
+      return row.label+': '+span(col.months)+' vs '+(col.id==='budget'?'Budget':span(col.base_months||[]));
+    if(cell.cur!=null) return row.label+': '+span(col.against)+' vs '+base(col);
+    if(cell.b!=null&&col.base_months&&col.base_months.length) return row.label+': '+span(col.months)+' vs '+span(col.base_months);
+    return row.label+', '+col.label;
+  }
+  function boxSub(view,row,col,cell){
+    var id=col.id;
+    if(id==='mom') return 'Prior month';
+    if(id==='yoy') return 'Same month a year earlier';
+    if(col.plan||id==='budget'||id==='budget_ytd') return 'Budget';
+    if(id==='pt3m') return 'Same three months a year earlier';
+    if(col.base_months&&col.base_months.length&&(cell.b!=null||view.kind==='change')) return 'Same months a year earlier';
+    return (col.months||[]).length>1&&col.label.indexOf(span(col.months))<0 ? span(col.months) : '';
+  }
   function steps(view,row,col,cell){
     var out=[];
     if(cell.na) return out;   /* no figure: the cell's own reason answers instead (data-calc) */
+    /* a change view's unit names how the change prints: 'pct' rows hold dollars, 'bps' rows shares */
+    var isShare=row.unit==='bps'||(row.unit==='pct'&&view.kind!=='change');
+    var lvl=function(v){ return isShare ? share(v,1) : usd(v); };
     if(view.kind==='change'){
-      out.push({l:row.label+', '+(col.months.length>1?col.months[0]+' to '+col.months[col.months.length-1]:col.months[0]),
-                v:row.unit==='bps'?pct(cell.a,1):usd(cell.a)});
-      out.push({l:'compared with '+(col.id==='budget'?'the plan for the month'
-                :(col.base_months&&col.base_months.length>1?col.base_months[0]+' to '+col.base_months[col.base_months.length-1]:(col.base_months||['—'])[0])),
-                v:row.unit==='bps'?pct(cell.b,1):usd(cell.b)});
-      out.push({l:cell.flip?'Change (crosses zero — a percentage would say nothing)'
-                :(cell.small_base?'Move (the base is under 1% of revenue, so a percentage would be noise)'
-                :(row.unit==='bps'?'Change (basis points)':'Change')),
-                v:cellText(view,row,cell), res:true});
-    }else{
-      out.push({l:row.label+', '+(col.against?(col.plan?'the plan for '+span(col.months):span(col.months)):col.window), v:cellText(view,row,cell)});
-      if(col.factor && col.factor!==1) out.push({l:'Scaled to a twelve-month rate', v:'x '+(Math.round(col.factor*100)/100)});
-      if(cell.b!=null) out.push({l:'Comparable window', v:row.unit==='pct'?pct(cell.b,1):usd(cell.b)});
-      /* a comparison column: the reported window and its figure, then the change between the two */
-      if(cell.cur!=null) out.push({l:row.label+', '+span(col.against)+', the window reported', v:row.unit==='pct'?share(cell.cur,1):usd(cell.cur)});
+      out.push({l:row.label+', '+span(col.months), v:lvl(cell.a)});
+      out.push({l:row.label+', '+(col.id==='budget'?'budget':span(col.base_months||['—'])), v:lvl(cell.b)});
+      out.push({l:cell.flip?'Change (crosses zero, so a percentage would say nothing)'
+                :(cell.small_base?'Move (the base is under 1% of revenue, so a percentage would be noise)':'Change'),
+                v:cellText(view,row,cell)+(row.unit==='bps'&&!cell.flip&&!cell.small_base?' bps':''), res:true});
+    }else if(cell.cur!=null){
+      /* a comparison column: the reported window, the one set against it, the change */
+      out.push({l:row.label+', '+span(col.against), v:lvl(cell.cur)});
+      out.push({l:row.label+', '+(col.plan?'budget':span(col.months)), v:cellText(view,row,cell)});
       var sub=cellSub(view,row,cell);
-      if(sub) out.push({l:cell.cur!=null?'Change, '+span(col.against)+' against '+(col.plan?'the plan':span(col.months)):'Change', v:sub, res:true});
+      if(sub) out.push({l:'Change', v:sub, res:true});
+    }else{
+      out.push({l:row.label+', '+span(col.months), v:cellText(view,row,cell)});
+      if(col.factor && col.factor!==1) out.push({l:'Scaled to a twelve-month rate', v:'x '+(Math.round(col.factor*100)/100)});
+      if(cell.b!=null) out.push({l:row.label+', '+(col.base_months&&col.base_months.length?span(col.base_months):'comparable window'), v:lvl(cell.b)});
+      var sb=cellSub(view,row,cell);
+      if(sb) out.push({l:'Change', v:sb, res:true});
     }
     return out;
   }
 
   /* the column's trail: the model's income statement, then the package file behind each month
-     the window reads (its own months first, then the months it is compared against) */
+     the window reads (its own months first, then the months it is compared against). A shared
+     line keeps its short name and hover name but not its sentence, so a line is told apart by
+     all it holds: a package and our model with no link are two lines. */
   var MONTH_TOKENS=/(?<![A-Za-z0-9])(?:(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)[ _-]?20\d{2}|20\d{2}[-_](?:0[1-9]|1[0-2])(?:[-_](?:0[1-9]|[12]\d|3[01]))?)(?![A-Za-z0-9])/gi;
   function seriesLabel(t){
     /* "September_2024_Monthly_Package.xlsx" and "October_2024_Monthly_Package.xlsx" are one series */
@@ -1801,10 +2627,14 @@ render();
     var L=data.links||{}, out=[], seen={};
     if(L.model) out.push(L.model);
     (c.months||[]).concat(c.base_months||[]).forEach(function(m){
-      ((L.months||{})[m]||[]).forEach(function(hp){ var k=JSON.stringify([m,hp.t,hp.h]); if(!seen[k]){ seen[k]=true; out.push({t:m+' — '+hp.t,h:hp.h}); } });
+      window.hopRows((L.months||{})[m]).forEach(function(hp){ var k=JSON.stringify([m,hp]); if(!seen[k]){ seen[k]=true; var x={}; for(var key in hp) x[key]=hp[key]; x.t=m+' - '+(hp.t||hp.n); out.push(x); } });
     });
     return out;
   }
+  /* The lines the Income statement review shows, by their standard group. */
+  var isRow={};
+  [].forEach.call(document.querySelectorAll('table.statement-table[data-statement-section="income_review"][data-statement-layout="screen"] tr[data-group]'),
+    function(tr){ if(tr.dataset.group) isRow[tr.dataset.group]=true; });
   function paint(vid){
     var view=null,i; for(i=0;i<data.views.length;i++) if(data.views[i].id===vid) view=data.views[i];
     if(!view) return;
@@ -1818,14 +2648,16 @@ render();
     for(var ri=0;ri<view.rows.length;ri++){ r=view.rows[ri];
       var sub=(r.id.indexOf('margin')>-1||r.id==='opex_pct');
       b+='<tr'+(sub?' class="sub"':'')+' data-method="'+esc(r.method)+'">'
-        +'<td>'+(sub?esc(r.label):'<a class="jumpname" href="#sec-is">'+esc(r.label)+' <span class="arw">&#8599;</span></a>')+'</td>';
+        /* The arrow lands on the Income statement review's line for this row; a row the
+           statement does not show keeps its name unlinked. */
+        +'<td>'+(sub||!isRow[r.id]?esc(r.label):'<a class="jumpname" href="#sec-is" data-jump-group="'+esc(r.id)+'">'+esc(r.label)+' <span class="arw">&#8599;</span></a>')+'</td>';
       for(i=0;i<view.columns.length;i++){ c=view.columns[i]; cell=r.cells[i]||{};
         var t=cellText(view,r,cell), sb=cellSub(view,r,cell);
         /* A level view colours the CHANGE beneath a level and never the level itself: a red
            May figure reads as May being bad, when it is June against May that fell. */
         var kls=view.kind==='change'?tone(r.id,cell.v):'';
         var subTone=view.kind==='level'?(cell.tone||(cell.cmp!=null?tone(r.id,cell.cmp):'')):'';
-        b+='<td class="n'+(kls?' '+kls:'')+'"'+(cell.na?' data-calc="'+esc(cell.na)+'"':'')+' data-hops=\''+esc(JSON.stringify(cell.trace_hops||colHops(c)))+'\' data-steps=\''+esc(JSON.stringify(steps(view,r,c,cell)))+'\'>'
+        b+='<td class="n'+(kls?' '+kls:'')+'"'+(cell.na?' data-calc="'+esc(cell.na)+'"':'')+' data-title="'+esc(boxTitle(view,r,c,cell))+'" data-sub="'+esc(boxSub(view,r,c,cell))+'" data-hops=\''+esc(JSON.stringify(cell.trace_hops||colHops(c)))+'\' data-steps=\''+esc(JSON.stringify(steps(view,r,c,cell)))+'\'>'
           +'<span class="lvl">'+t+'</span>'+(sb?'<span class="cmp'+(subTone?' '+subTone:'')+'">'+sb+'</span>':'')+'</td>';
       }
       b+='</tr>';
@@ -1866,10 +2698,11 @@ render();
    performs the normal jump. Print shows all tabs (CSS); no state is stored. */
 function showTab(id){
   document.querySelectorAll('.tabpane').forEach(function(p){p.classList.toggle('active', p.id==='tab-'+id);});
-  document.querySelectorAll('.tabbar button').forEach(function(b){b.classList.toggle('active', b.dataset.tab===id);});
+  document.querySelectorAll('.tabstrip [data-tab]').forEach(function(b){var on=b.dataset.tab===id;
+    b.setAttribute('aria-selected', String(on)); b.tabIndex=on?0:-1;});
   try{history.replaceState(null,'','#tab='+id);}catch(e){}
 }
-document.querySelectorAll('.tabbar button').forEach(function(b){
+document.querySelectorAll('.tabstrip [data-tab]').forEach(function(b){
   b.addEventListener('click', function(){ showTab(b.dataset.tab); window.scrollTo(0,0); });
 });
 document.addEventListener('click', function(e){
@@ -1883,7 +2716,273 @@ document.addEventListener('click', function(e){
   var h=(location.hash||''), m=h.match(/tab=([a-z]+)/), el=(!m&&h.length>1)?document.getElementById(h.slice(1)):null, pane=el&&el.closest('.tabpane');
   showTab(m&&document.getElementById('tab-'+m[1])?m[1]:pane?pane.id.replace('tab-',''):'overview'); if(pane){history.replaceState(null,'',h);el.scrollIntoView();} /* a link to a section opens the tab holding it and keeps its target */
 })();
+
+/* A covenant note opens fixed beside its (i), so the grid's scroll box cannot clip it;
+   the basis-note script opens and closes it. */
+(function(){
+  function place(wrap){
+    var b=wrap.querySelector('.basis-toggle'), n=wrap.querySelector('.basis-note'), r=b.getBoundingClientRect(),
+        w=Math.min(440, innerWidth-32);
+    n.style.top=(r.bottom+6)+'px'; n.style.left=Math.max(16, Math.min(r.left-w/2, innerWidth-16-w))+'px';
+  }
+  document.querySelectorAll('.cov-note .basis-wrap').forEach(function(wrap){
+    ['pointerenter','click','focusin'].forEach(function(ev){ wrap.addEventListener(ev,function(){ place(wrap); }); });
+  });
+  window.addEventListener('scroll', function(){
+    document.querySelectorAll('.cov-note .basis-wrap').forEach(function(wrap){
+      if(!wrap.querySelector('.basis-note').hidden) place(wrap);
+    });
+  }, true);
+})();
+
+/* JUMP LINKS -- every link with the arrow lands on what it names (report-structure.md ->
+   Jump links). data-jump-row names model lines (|-separated) and data-jump-group a standard
+   line; either is matched against the rows of the target section's tables, case and
+   spacing aside. A table that names its latest month (data-latest) lights that month's
+   cell; any other table lights the whole row. A link that names no row lights its section
+   heading. The tab code above has already opened the tab; this scrolls and lights. */
+(function(){
+  var lit=[];
+  function norm(s){ return String(s||'').replace(/\s+/g,' ').trim().toLowerCase(); }
+  /* The screen tables between the section heading and the next heading of its tab. */
+  function tablesOf(h){
+    var pane=h.closest('.tabpane')||document, heads=[].slice.call(pane.querySelectorAll('h2')),
+        next=heads[heads.indexOf(h)+1]||null, out=[];
+    [].forEach.call(pane.querySelectorAll('table'), function(t){
+      if(!(h.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING)) return;
+      if(next && (next.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING)) return;
+      if(t.closest('.statement-print')) return;
+      out.push(t);
+    });
+    return out;
+  }
+  function target(a, h){
+    var names=(a.dataset.jumpRow||'').split('|').map(norm).filter(Boolean),
+        group=a.dataset.jumpGroup||'', cells=[];
+    if(!names.length && !group) return [h];
+    tablesOf(h).forEach(function(t){
+      var col=-1, latest=t.dataset.latest;
+      if(latest && t.tHead && t.tHead.rows.length){
+        [].forEach.call(t.tHead.rows[t.tHead.rows.length-1].cells, function(c,i){ if(c.dataset.col===latest) col=i; });
+      }
+      [].forEach.call(t.querySelectorAll('tbody tr'), function(tr){
+        var hit=(group && tr.dataset.group===group) || (names.length && names.indexOf(norm(tr.dataset.row))>-1);
+        if(!hit) return;
+        if(col>-1){ if(tr.cells[col]) cells.push(tr.cells[col]); }
+        else [].push.apply(cells, tr.cells);
+      });
+    });
+    return cells.length ? cells : [h];
+  }
+  /* Bring the target to the middle of the screen. A wide table scrolls in its own box with
+     its name column frozen, so that box scrolls first, at once, until the cell clears the
+     frozen column; a sideways scroll set during a smooth vertical one would cut it short. */
+  function reveal(el, calm){
+    var box=el.parentElement;
+    while(box && box!==document.body){
+      var ox=getComputedStyle(box).overflowX;
+      if((ox==='auto'||ox==='scroll') && box.scrollWidth>box.clientWidth) break;
+      box=box.parentElement;
+    }
+    if(el.tagName!=='H2' && box && box!==document.body){
+      var row=el.parentElement, first=row && row.cells ? row.cells[0] : null,
+          frozen=(first && first!==el && getComputedStyle(first).position==='sticky') ? first.offsetWidth : 0,
+          b=box.getBoundingClientRect(), c=el.getBoundingClientRect(), room=b.width-frozen;
+      box.scrollLeft += (c.left-b.left) - frozen - Math.max(0,(room-c.width)/2);
+    }
+    el.scrollIntoView({block: el.tagName==='H2' ? 'start' : 'center', inline:'nearest', behavior: calm?'auto':'smooth'});
+  }
+  function clear(){ lit.forEach(function(c){ c.classList.remove('jump-hit'); }); lit=[]; }
+  document.addEventListener('click', clear, true);
+  document.addEventListener('keydown', function(e){ if(e.key==='Escape') clear(); });
+  document.addEventListener('click', function(e){
+    var a=e.target.closest('a.jumpname'); if(!a || !a.querySelector('.arw')) return;
+    var h=document.getElementById((a.getAttribute('href')||'').slice(1)); if(!h) return;
+    e.preventDefault();
+    /* A page that shows this memo in a frame may add its own section-jump handler after
+       this one; it would scroll back to the section heading. */
+    e.stopImmediatePropagation();
+    try{ history.replaceState(null,'',a.getAttribute('href')); }catch(_){}
+    var els=target(a, h), calm=!!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+    els.forEach(function(c){ c.classList.add('jump-hit'); }); lit=els;
+    reveal(els[0], calm);   /* the tab is already open: measuring lays it out */
+  });
+})();
 </script>
 
+<script data-os-js>
+/* os.js v0.1.2 - OS design system behaviours. */
+/* OS design system - behaviours for the elements. Paste once, at the end of <body>.
+   Everything is opt-in through data attributes; nothing runs on markup that lacks them. */
+(function () {
+  "use strict";
+  var doc = document, root = doc.documentElement;
+  var $$ = function (sel, el) { return Array.prototype.slice.call((el || doc).querySelectorAll(sel)); };
+  var store = {
+    get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  };
+
+  /* Theme: <button data-theme-toggle> flips light and dark; remembered per viewer. */
+  var saved = store.get("os-theme");
+  if (saved === "light" || saved === "dark") root.setAttribute("data-theme", saved);
+  function isDark() {
+    var t = root.getAttribute("data-theme");
+    if (t) return t === "dark";
+    return window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches;
+  }
+  function syncToggles() {
+    $$("[data-theme-toggle]").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(isDark()));
+      b.setAttribute("aria-label", isDark() ? "Switch to light mode" : "Switch to dark mode");
+    });
+  }
+  doc.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-theme-toggle]");
+    if (!b) return;
+    var next = isDark() ? "light" : "dark";
+    root.setAttribute("data-theme", next);
+    store.set("os-theme", next);
+    syncToggles();
+  });
+  syncToggles();
+
+  /* 4. Figure trace: <button class="trace" data-trace="id"> opens <div class="popover trace-pop" id="id" hidden>. */
+  var openTrace = null;
+  function closeTrace() {
+    if (!openTrace) return;
+    openTrace.btn.setAttribute("aria-expanded", "false");
+    openTrace.pop.hidden = true;
+    openTrace = null;
+  }
+  function placePop(btn, pop) {
+    var r = btn.getBoundingClientRect();
+    pop.style.position = "absolute";
+    pop.hidden = false;
+    var w = pop.offsetWidth, left = r.left + window.scrollX;
+    var maxLeft = window.scrollX + doc.documentElement.clientWidth - w - 16;
+    pop.style.left = Math.max(16 + window.scrollX, Math.min(left, maxLeft)) + "px";
+    pop.style.top = (r.bottom + window.scrollY + 6) + "px";
+  }
+  doc.addEventListener("click", function (e) {
+    var btn = e.target.closest("[data-trace]");
+    if (btn) {
+      var pop = doc.getElementById(btn.getAttribute("data-trace"));
+      if (!pop) return;
+      var same = openTrace && openTrace.btn === btn;
+      closeTrace();
+      if (same) return;
+      if (pop.parentNode !== doc.body) doc.body.appendChild(pop);
+      placePop(btn, pop);
+      btn.setAttribute("aria-expanded", "true");
+      openTrace = { btn: btn, pop: pop };
+      return;
+    }
+    if (openTrace && !e.target.closest(".trace-pop")) closeTrace();
+  });
+  doc.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && openTrace) { var b = openTrace.btn; closeTrace(); b.focus(); }
+  });
+  window.addEventListener("resize", closeTrace);
+
+  /* Tabs, sheet tabs: [role=tablist] children with aria-selected; data-panel="id" shows a panel. */
+  doc.addEventListener("click", function (e) {
+    var tab = e.target.closest('[role="tablist"] > [role="tab"]');
+    if (!tab) return;
+    var list = tab.parentNode;
+    $$('[role="tab"]', list).forEach(function (t) {
+      var on = t === tab;
+      t.setAttribute("aria-selected", String(on));
+      t.tabIndex = on ? 0 : -1;
+      var p = t.getAttribute("data-panel");
+      if (p && doc.getElementById(p)) doc.getElementById(p).hidden = !on;
+    });
+    list.dispatchEvent(new CustomEvent("os:tab", { detail: { tab: tab }, bubbles: true }));
+  });
+
+  /* Single-choice groups: .seg, .options, .bars, .rail with data-single. Sets aria-pressed / aria-current. */
+  doc.addEventListener("click", function (e) {
+    var item = e.target.closest(".seg > button, .options > .option, .bars > button, .rail[data-single] > *");
+    if (!item) return;
+    var group = item.parentNode, attr = group.classList.contains("rail") ? "aria-current" : "aria-pressed";
+    Array.prototype.forEach.call(group.children, function (c) { if (c.matches("button, a, .option")) c.setAttribute(attr, String(c === item)); });
+    /* 8. Clickable chart: write data-read into the readout named by the group's data-readout */
+    var out = group.getAttribute("data-readout");
+    if (out && item.hasAttribute("data-read")) { var r = doc.getElementById(out); if (r) r.innerHTML = item.getAttribute("data-read"); }
+  });
+
+  /* 10. Data table: <th data-sort="num|text"><button>. Sorts tbody rows by that column. */
+  doc.addEventListener("click", function (e) {
+    var btn = e.target.closest(".datatable thead th[data-sort] > button");
+    if (!btn) return;
+    var th = btn.parentNode, table = th.closest("table"), tbody = table.tBodies[0];
+    var idx = Array.prototype.indexOf.call(th.parentNode.children, th);
+    var dir = th.getAttribute("aria-sort") === "ascending" ? "descending" : "ascending";
+    $$("thead th", table).forEach(function (h) { h.removeAttribute("aria-sort"); });
+    th.setAttribute("aria-sort", dir);
+    var num = th.getAttribute("data-sort") === "num";
+    var key = function (tr) {
+      var c = tr.children[idx]; var v = c.getAttribute("data-value") || c.textContent.trim();
+      return num ? parseFloat(v.replace(/[^0-9.\-−]/g, "").replace("−", "-")) || 0 : v.toLowerCase();
+    };
+    var rows = Array.prototype.slice.call(tbody.rows);
+    rows.sort(function (a, b) { var x = key(a), y = key(b); var c = x < y ? -1 : x > y ? 1 : 0; return dir === "ascending" ? c : -c; });
+    rows.forEach(function (r) { tbody.appendChild(r); });
+  });
+
+  /* 9 + 21. Spreadsheet: clicking a cell in .xl[data-readout] lights it and fills the readout. */
+  doc.addEventListener("click", function (e) {
+    var td = e.target.closest(".xl td:not(.lbl)");
+    if (!td) return;
+    var grid = td.closest(".xl");
+    $$("td.hit", grid).forEach(function (c) { c.classList.remove("hit"); });
+    td.classList.add("hit");
+    var out = grid.getAttribute("data-readout"); if (!out) return;
+    var r = doc.getElementById(out); if (!r) return;
+    var tr = td.parentNode, col = Array.prototype.indexOf.call(tr.children, td);
+    var letter = grid.querySelector("thead tr").children[col].textContent.trim();
+    var rowNo = tr.children[0].textContent.trim();
+    var label = (tr.querySelector("td.lbl") || {}).textContent || "";
+    var head = (grid.querySelector("tbody tr").children[col] || {}).textContent || "";
+    r.innerHTML = '<span class="ref">' + letter + rowNo + "</span><span>" + label + (head ? " · " + head : "") + '</span><span class="val">' + td.textContent + "</span>";
+  });
+
+  /* 29. Copyable prompt: <button data-copy> copies the .text of its .prompt. */
+  doc.addEventListener("click", function (e) {
+    var btn = e.target.closest("[data-copy]");
+    if (!btn) return;
+    var box = btn.closest(".prompt"); if (!box) return;
+    var text = box.querySelector(".text").textContent;
+    var done = function () {
+      var d = box.querySelector(".done");
+      if (!d) { d = doc.createElement("span"); d.className = "done"; d.setAttribute("role", "status"); btn.parentNode.insertBefore(d, btn); }
+      d.textContent = "Copied"; setTimeout(function () { d.textContent = ""; }, 2000);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () { fallback(); });
+    else fallback();
+    function fallback() {
+      var r = doc.createRange(); r.selectNodeContents(box.querySelector(".text"));
+      var s = getSelection(); s.removeAllRanges(); s.addRange(r);
+      try { doc.execCommand("copy"); done(); } catch (err) {}
+    }
+  });
+
+  /* 22. Record stepper: .stepper[data-records='["A","B"]'] with [data-step="-1|1"]. Fires os:step. */
+  doc.addEventListener("click", function (e) {
+    var b = e.target.closest(".stepper [data-step]");
+    if (!b) return;
+    var s = b.closest(".stepper"), list;
+    try { list = JSON.parse(s.getAttribute("data-records") || "[]"); } catch (err) { list = []; }
+    if (!list.length) return;
+    var i = (parseInt(s.getAttribute("data-index") || "0", 10) + parseInt(b.getAttribute("data-step"), 10) + list.length) % list.length;
+    s.setAttribute("data-index", i);
+    var cur = s.querySelector(".current"); if (cur) cur.textContent = list[i];
+    var pos = s.querySelector(".pos"); if (pos) pos.textContent = (i + 1) + " of " + list.length;
+    s.dispatchEvent(new CustomEvent("os:step", { detail: { index: i, name: list[i] }, bubbles: true }));
+  });
+
+  window.OS = { closeTrace: closeTrace, isDark: isDark };
+})();
+</script>
 </body>
 </html>

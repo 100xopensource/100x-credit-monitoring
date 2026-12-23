@@ -106,7 +106,8 @@ def _key_name(key):
 # The documents a review reads. They stay in the borrower's source folder: a
 # copy in the store is one nobody updates when the borrower files a new one.
 _INPUT_KEYS = ("reporting_packages_folder", "compliance_certificate_folder",
-               "credit_agreement_path", "ic_uw_memo_path", "budget_path")
+               "credit_agreement_path", "ic_uw_memo_path", "budget_path",
+               "file_paths")
 
 _MACHINE = ("this path names one computer, so it works only where it was written. "
             "Write it as source: or store: and the path inside that folder.")

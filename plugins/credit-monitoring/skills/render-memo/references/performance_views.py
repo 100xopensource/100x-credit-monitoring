@@ -169,14 +169,16 @@ NEEDS = {"revenue": ("revenue",), "gross_profit": ("gross_profit",),
          "ebitda_margin": ("ebitda", "revenue"), "opex": ("opex",),
          "opex_pct": ("opex", "revenue")}
 
+# One formula line each, in the reader's words: the trace box prints it under the
+# figure rows, and the cells it reads are listed under SOURCES.
 METHOD = {
-    "revenue":       "Revenue as reported on the monthly income statement, summed over the column's months.",
-    "gross_profit":  "Gross profit as reported, summed over the column's months.",
-    "gross_margin":  "Gross profit divided by revenue for the column's months.",
-    "ebitda":        "The income statement's own EBITDA line -- the same line the covenant is measured on -- summed over the column's months.",
-    "ebitda_margin": "EBITDA divided by revenue for the column's months.",
-    "opex":          "Operating expense: the borrower's operating expense groups summed over the column's months.",
-    "opex_pct":      "Operating expense divided by revenue for the column's months.",
+    "revenue":       "Revenue as reported, added up over the months shown",
+    "gross_profit":  "Gross profit as reported, added up over the months shown",
+    "gross_margin":  "Gross profit \u00f7 Revenue",
+    "ebitda":        "Reported EBITDA (the line the covenant is measured on), added up over the months shown",
+    "ebitda_margin": "Reported EBITDA \u00f7 Revenue",
+    "opex":          "Operating expense groups, added up over the months shown",
+    "opex_pct":      "Operating expense \u00f7 Revenue",
 }
 
 
@@ -189,7 +191,7 @@ def method_for(rid, unit):
     """
     m = METHOD[rid]
     if rid not in MARGINS and unit.scale != 1:
-        m += f" The model states its figures in {unit.plain}; they are shown here in dollars."
+        m += f". The model states its figures in {unit.plain}; they are shown here in dollars."
     return m
 
 

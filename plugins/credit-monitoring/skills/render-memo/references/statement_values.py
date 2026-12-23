@@ -176,7 +176,13 @@ class Reader:
         return [None if v is None else v*self.scale for v in self.values(loc, months)]
 
     def line(self, key, sheet='Income Statement'):
-        return strict_row(self.model, (self.cfg.get('model_lines') or {}).get(key), sheet)
+        """The configured row exactly as the analysis reads it: a repeated name on
+        the sheet resolves to the row Model serves (and cites), not to nothing."""
+        label = (self.cfg.get('model_lines') or {}).get(key)
+        if not isinstance(label, str) or not label.strip():
+            return None
+        loc = self.model._locate(label, sheet=sheet)
+        return loc[:3] if loc else None
 
     def refs_for_cells(self, terms, month):
         refs = []
@@ -206,6 +212,16 @@ def add_computed(table, reader, cfg, archive, spec):
     rev, gross, eb = (reader.line(key) for key in ('revenue', 'gross_profit', 'ebitda_bridge'))
     debt = strict_row(model, (cfg.get('model_lines') or {}).get('total_debt') or
                       (cfg.get('analysis_lines') or {}).get('total_debt'), 'Balance Sheet')
+
+    def row_name(loc, fallback):
+        """An input row as the table prints it, else as the model names it."""
+        if loc is None:
+            return fallback
+        return next((r['label'] for r in table['rows'] if r.get('sheet') == loc[0]
+                     and r.get('row') == loc[1]), loc[2])
+
+    def divided(num, fallback, den):
+        return row_name(num, fallback) + ' \u00f7 ' + row_name(den, 'Revenue')
 
     def put(key, label, unit, calc, method):
         row = {'label': label, 'model_row_label': label, 'row': None, 'sheet': table['sheet'],
@@ -259,11 +275,11 @@ def add_computed(table, reader, cfg, archive, spec):
             return (a/b-1 if a is not None and b not in (None, 0) else None, ar+br,
                     awhy or bwhy or ('Zero prior-year revenue.' if b == 0 else None))
         put('statement.revenue_growth', 'Revenue growth (YoY) %', 'pct', growth,
-            'Configured revenue over the same period a year earlier, less one; no cross-basis substitution.')
+            row_name(rev, 'Revenue') + ' \u00f7 ' + row_name(rev, 'Revenue') + ' for the same months a year earlier \u2212 1')
         put('statement.gross_margin', 'Gross margin %', 'pct', lambda mos: ratio(gross, rev, mos),
-            'Configured gross profit over configured revenue; summaries are ratios of complete same-window totals.')
+            divided(gross, 'Gross profit', rev))
         put('statement.ebitda_margin', 'EBITDA margin %', 'pct', lambda mos: ratio(eb, rev, mos),
-            'Configured EBITDA over configured revenue; summaries are ratios of complete same-window totals.')
+            divided(eb, 'EBITDA', rev))
 
         definition_ref = (cfg.get('shared_definitions') or {}).get('statement_cash_after_debt_service_ref')
         cash_loc, definition, cash_error = None, None, None
@@ -321,26 +337,36 @@ def add_computed(table, reader, cfg, archive, spec):
             return (sum(values) if values and all(v is not None for v in values) else None,
                     refs, '; '.join(dict.fromkeys(reasons)) or None)
 
-        for key, label, index in [('statement.cash_capex', 'Unfinanced cash capex (signed)', 1),
-                                  ('statement.cash_tax', 'Cash tax paid (signed)', 2),
-                                  ('statement.cash_interest', 'Cash interest paid', 3),
-                                  ('statement.scheduled_principal', 'Scheduled principal paid', 4)]:
-            put(key, label, 'usd', lambda mos, i=index: cash_total(mos, i),
-                'The supplied signed operand of the explicitly bound cash-after-debt-service expression; no ledger proxy or magnitude normalization.')
-        put('statement.cash_after_debt_service', 'Cash after debt service (defined)', 'usd', cash_total,
-            'The explicitly defined model expression; not operating plus investing cash flow, not a covenant actual. ' + (str((definition or {}).get('verbatim') or '')))
-        def cash_margin(months):
-            n, nr, why = cash_total(months)
-            d, dr, dwhy = sum_input(rev, months)
-            return (n/d if n is not None and d not in (None, 0) else None, nr+dr,
-                    why or dwhy or ('Zero revenue denominator.' if d == 0 else None))
-        put('statement.cash_after_debt_service_margin', 'Cash after debt service margin %', 'pct', cash_margin,
-            'Defined cash after debt service over configured revenue for the identical supported period.')
+        cash_lines = [('statement.cash_capex', 'Unfinanced cash capex (signed)'),
+                      ('statement.cash_tax', 'Cash tax paid (signed)'),
+                      ('statement.cash_interest', 'Cash interest paid'),
+                      ('statement.scheduled_principal', 'Scheduled principal paid'),
+                      ('statement.cash_after_debt_service', 'Cash after debt service (defined)'),
+                      ('statement.cash_after_debt_service_margin', 'Cash after debt service margin %')]
+        if cash_error:
+            # No month can be filled without a usable definition, so the lines are
+            # left out rather than printed blank; the page names them and the reason.
+            table.setdefault('omitted_rows', []).extend(
+                {'label': label, 'group': key, 'reason': cash_error} for key, label in cash_lines)
+        else:
+            for (key, label), index in zip(cash_lines[:4], (1, 2, 3, 4)):
+                put(key, label, 'usd', lambda mos, i=index: cash_total(mos, i),
+                    'The supplied signed operand of the explicitly bound cash-after-debt-service expression; no ledger proxy or magnitude normalization.')
+            put(*cash_lines[4], 'usd', cash_total,
+                'The explicitly defined model expression; not operating plus investing cash flow, not a covenant actual. ' + (str((definition or {}).get('verbatim') or '')))
+            def cash_margin(months):
+                n, nr, why = cash_total(months)
+                d, dr, dwhy = sum_input(rev, months)
+                return (n/d if n is not None and d not in (None, 0) else None, nr+dr,
+                        why or dwhy or ('Zero revenue denominator.' if d == 0 else None))
+            put(*cash_lines[5], 'pct', cash_margin,
+                cash_lines[4][1] + ' \u00f7 ' + row_name(rev, 'Revenue'))
 
         def debt_value(months):
             values = reader.money(debt, [months[-1]])
             return values[0], reader.refs(debt, [months[-1]]), (None if values[0] is not None else 'Configured debt position unavailable at ' + months[-1])
-        debt_row = put('statement.total_debt', 'Total debt', 'usd', debt_value, 'Configured debt position at the exact ending month; never summed or carried forward.')
+        debt_row = put('statement.total_debt', 'Total debt', 'usd', debt_value,
+                       row_name(debt, 'Total debt') + " at the month end, read from our model's balance sheet.")
         debt_row['kind'] = 'stock'
 
         eb_ref = (cfg.get('shared_definitions') or {}).get('ebitda_definition_ref') or ''
@@ -387,7 +413,11 @@ def add_computed(table, reader, cfg, archive, spec):
                           'Leverage' if any(c.get('primitive') == 'max_ratio' for c in (spec or {}).get('covenants', [])) else
                           'Total debt / TTM EBITDA (model basis)')
         put('statement.leverage', leverage_label, 'x', leverage,
-            'Unique configured covenant identity, exact test date/window/primitive, quoted from its archived result; only absent covenant tests allow the explicitly labeled configured-debt / complete TTM EBITDA model basis.')
+            ('Quoted from the covenant test result for each month; never worked out again here.'
+             if candidates or leverage_label == 'Leverage' else
+             row_name(debt, 'Total debt') + ' at the month end \u00f7 ' + row_name(eb, 'EBITDA')
+             + ' over the twelve months to that month. '
+             'Worked out here because the deal sets no maximum-ratio covenant test.'))
     elif table['sheet'] == 'Balance Sheet':
         env = _envelope(archive, 'three-statement-analysis')
         for metric, label in [('dso_days', 'Days sales outstanding'), ('dpo_days', 'Days payables outstanding'), ('dio_days', 'Days inventory outstanding')]:

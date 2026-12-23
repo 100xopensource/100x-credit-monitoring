@@ -13,7 +13,7 @@ A memo is the only artifact in this plugin a person acts on without opening
 anything else, so it gets the same treatment the model build gets: a gate in front
 of the folder, and a failure keeps the last good file in place.
 
-NINE CHECKS
+TEN CHECKS
   1  every printed figure matches the payload entry it claims -- a statement table
      cell against its own row and column, every other traced figure against the
      run's own numbers
@@ -31,6 +31,8 @@ NINE CHECKS
      `--empty-boxes allow|warn|refuse`
   8  the flags box covers the run's open items
   9  the five-tab structure is intact, and no deep link points at a missing id
+ 10  the Company card's shares add up to the whole, count every name in the month's
+     detail file exactly once, and are on the page as the run worked them out
 
 WHAT IT DELIBERATELY DOES NOT FLAG
 A prose figure that restates a table cell. Inherited coverage is the format's own
@@ -53,6 +55,12 @@ VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link",
         "meta", "source", "track", "wbr"}
 TRACEABLE_CLASSES = {"trc", "srclink", "srcmiss"}
 TOKEN = re.compile(r"\{\{([A-Z_0-9]+)\}\}")
+
+
+def jump_key(name):
+    """A jump link's row name as the memo's jump script matches it: case and spacing aside."""
+    return " ".join(str(name or "").split()).lower()
+
 # A money cell as the memo writes it: whole dollars, thousands separators, a
 # negative in brackets. "1,250" and "(1,250)" and "3.21×" all parse.
 MONEY = re.compile(r"^\(?\s*[-+]?[\d,]+(?:\.\d+)?\s*\)?$")
@@ -92,11 +100,11 @@ STATEMENT_TABLES = {"Income statement": "income_review",
                     "Balance sheet": "balance_review"}
 PCT_UNITS = {"%", "pct", "percent"}
 RATIO_UNITS = {"ratio", "x", "×"}
-# The three boxes with no token of their own: the renderer hands each to the
+# The two boxes with no token of their own: the renderer hands each to the
 # producer that builds a table and it fills one cell per row, so an unwritten one
-# leaves a marked dash in a row rather than a paragraph on the page.
+# leaves a marked dash in a row rather than a paragraph on the page. The capital
+# structure's notes box is retired: its card has no notes column.
 KEYED_BOXES = {"COVENANT_DELTAS": "the covenant grid's Δ / note column",
-               "CAPSTRUCTURE_NOTES": "the capital structure's pricing / notes column",
                "DOCUMENT_NOTES": "the file registry's what-it-is column"}
 # The chart's series as the template names them. A memo that declares any of these
 # as a literal array is drawing numbers the run never produced. `Q` is the
@@ -130,6 +138,8 @@ class Memo(HTMLParser):
         self.script_text = []        # every ordinary <script>, for the literal sweep
         self.ids = set()
         self.anchor_targets = []     # every in-page href="#..." target
+        self.jump_rows = []          # every row an arrow link names (data-jump-row)
+        self.row_names = set()       # every row's data-row, as a jump link matches it
         self.panes = []              # (id, is_active) per .tabpane
         self.tab_buttons = []        # each button's data-tab
         self.boxes = []              # each data-box marker's box name
@@ -150,6 +160,8 @@ class Memo(HTMLParser):
         self._row_attrs = None
         self.statement_controls = []
         self._in_head_row = False
+        self.share_marks = set()     # shares drawn as something other than a table
+        self._nested = []            # the enclosing table's state, under a table in a cell
         self._in_title = False
         self._seen_flags_heading = False
         self._flags_buf = None
@@ -171,6 +183,10 @@ class Memo(HTMLParser):
         href = a.get("href") or ""
         if tag == "a" and href.startswith("#") and len(href) > 1:
             self.anchor_targets.append(href[1:])
+        if tag == "a" and a.get("data-jump-row"):
+            self.jump_rows += [jump_key(n) for n in a["data-jump-row"].split("|") if n.strip()]
+        if tag == "tr" and a.get("data-row"):
+            self.row_names.add(jump_key(a["data-row"]))
         if "tabpane" in cls:
             self.panes.append((a.get("id"), "active" in cls))
         if tag == "button" and a.get("data-tab"):
@@ -185,6 +201,8 @@ class Memo(HTMLParser):
         for key in ("data-calc", "data-steps", "title"):
             if a.get(key):
                 self.trace_parts.append(a[key])
+        if tag != "table" and a.get("data-share"):
+            self.share_marks.add(a["data-share"])
         if tag == "title":
             self._in_title = True
         if tag == "ol" and self._seen_flags_heading and self.flags_text is None \
@@ -197,7 +215,16 @@ class Memo(HTMLParser):
             else:
                 self._in_script = True
         if tag == "table":
+            # A table inside a cell (a share table in a Company row) is read as its
+            # own table; the cell around it resumes when it closes.
+            if self._cell is not None:
+                self._nested.append((self._table, self._row, self._row_attrs,
+                                     self._row_traced, self._cell, self._cell_traced,
+                                     self._cell_span, self._in_head_row))
+                self._cell, self._cell_traced, self._cell_span = None, False, False
+                self._row, self._row_traced, self._in_head_row = None, False, False
             self._table = {"corner": None, "rows": [], "row_attrs": [],
+                           "share": a.get("data-share"),
                            "money": a.get("data-money"),
                            'statement_section': a.get('data-statement-section'),
                            'layout': a.get('data-statement-layout'),
@@ -261,6 +288,9 @@ class Memo(HTMLParser):
         if tag == "table" and self._table is not None:
             self.tables.append(self._table)
             self._table = None
+            if self._nested:
+                (self._table, self._row, self._row_attrs, self._row_traced, self._cell,
+                 self._cell_traced, self._cell_span, self._in_head_row) = self._nested.pop()
         if tag in ("td", "th") and self._cell is not None:
             cell = {"text": "".join(self._cell).strip(), "traced": self._cell_traced,
                     "tag": tag, "has_span": self._cell_span,
@@ -549,6 +579,12 @@ def check_printed(memo, payload, errs, warns):
     """
     checked = check_statement_tables(memo, payload, errs)
     want = harvest(payload)
+    # A negative burn prints as "cash added": the run's own figure with its sign
+    # turned, and nothing else.
+    want = list(want) + [-float(f["value"]) for f in
+                         (payload["sections"].get("balance_review") or {}).get("figures") or []
+                         if f.get("field") in ("burn_1m", "burn_3m_avg")
+                         and isinstance(f.get("value"), (int, float)) and f["value"] < 0]
     orphan = []
     # EVERY figure a container prints, not only the one it leads with: a covenant
     # cell states its value and its headroom in dollars and per cent, and holding
@@ -588,10 +624,28 @@ def check_printed(memo, payload, errs, warns):
                     "figures a reader checks the story against are not on the page")
 
 
+def _gap_words():
+    """The renderer's plain words for why a statement cell is blank.
+
+    The run records its own technical reason per cell; the page shows that
+    reason in reader words. The gate reads the same translation so it can hold
+    the page to it: a reason that reaches neither the blank cell's trace nor the
+    note under its table is lost.
+    """
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'render_memo.py')
+    spec = importlib.util.spec_from_file_location('_validate_gap_words', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.statement_gap_words, module.statement_gap_heads
+
+
 def check_statement_tables(memo, payload, errs):
     """Check screen AND print rows/columns/units, not just the first numeric panel."""
     matched, layouts = 0, {}
     visible = re.sub(r'\s+', ' ', ' '.join(memo.text_parts))
+    traces = re.sub(r'\s+', ' ', ' '.join(memo.trace_parts))
+    gap_words = gap_heads = None
     for tbl in memo.tables:
         section = tbl.get('statement_section')
         if not section:
@@ -649,11 +703,21 @@ def check_statement_tables(memo, payload, errs):
                     errs.append(name+': partial statement coverage note missing for '+str(row['label']))
             if tbl.get('layout') == 'screen':
                 for reason in set((row.get('unavailable') or {}).values()):
-                    if re.sub(r'\s+', ' ', reason) not in visible:
+                    if gap_words is None:
+                        gap_words, gap_heads = _gap_words()
+                    if 'Not shown: ' + gap_words(reason) not in traces:
+                        errs.append(name+': unavailable-input reason lost from the blank cell trace')
+                    if not all(head in visible for head in gap_heads(reason)):
                         errs.append(name+': unavailable-input reason lost from visible statement notes')
                 if row.get('fold_coverage') and re.sub(r'\s+', ' ', row['method']) not in visible:
                     errs.append(name+': supported/partial folding scope is not visible')
         if tbl.get('layout') == 'screen':
+            # A line the run left out of the table must still be named, with its reason.
+            for row in table.get('omitted_rows') or []:
+                if gap_words is None:
+                    gap_words, gap_heads = _gap_words()
+                if not all(head in visible for head in gap_heads(row.get('reason'))):
+                    errs.append(name+': reason for a line left out of the statement is not visible')
             for group in {r.get('group') for r in rows if r.get('role') == 'child'}:
                 controls = [a for a in memo.statement_controls if a.get('data-statement-group') == group]
                 ids = {attrs.get('id') for attrs in tbl['row_attrs'] if attrs.get('data-role') == 'child' and attrs.get('data-group') == group}
@@ -1006,6 +1070,10 @@ def _absent_needles(rec, shared_reasons=frozenset()):
                                 (m.group(1).strip(), form), True))
     if what:
         needles.append(("its subject", (what,), True))
+    if rec.get("kind") == "line_not_found" and what:
+        # The page names a missing line in words, once for all of them.
+        plain = re.sub(r"\s*\(.*\)\s*$", "", what).replace("_", " ").strip()
+        needles.append(("its subject in words", (plain,), False))
     # A record's own sentence proves it reached the reader ONLY when that sentence
     # is its own. Two records worded identically -- the same runway note on two burn
     # bases -- would otherwise both point at the one paragraph still on the page,
@@ -1029,6 +1097,9 @@ def _absent_needles(rec, shared_reasons=frozenset()):
 # block can say it, and the data-quality card for whatever is left over. Nothing
 # is excused from reaching a reader.
 NOT_YET_SHOWN = set()
+# Kinds a run no longer writes. A saved run still carries them; the part of the page
+# they described now states what the sources contain, so the page leaves them out.
+RETIRED_KINDS = {"transaction_element_absent"}
 
 
 def check_omissions(payload, memo, errs, warns):
@@ -1051,6 +1122,8 @@ def check_omissions(payload, memo, errs, warns):
         seen[key] = seen.get(key, 0) + 1
     shared = frozenset(k for k, n in seen.items() if n > 1)
     for rec in records:
+        if str(rec.get("kind") or "") in RETIRED_KINDS:
+            continue
         needles = _absent_needles(rec, shared)
         if not needles:
             continue
@@ -1324,9 +1397,107 @@ def check_tabs(memo, errs, warns):
     if dead:
         errs.append("a link in the memo points at something that is not in the file, "
                     "so it goes nowhere: #" + ", #".join(dead[:6]))
+    # An arrow link lands on the rows it names; a name no row carries would land on the
+    # section heading instead, and the arrow would promise a figure it cannot show.
+    rowless = sorted({n for n in memo.jump_rows if n not in memo.row_names})
+    if rowless:
+        errs.append("an arrow link names a row the memo does not show, so it cannot land "
+                    "on it: " + ", ".join(f'"{n}"' for n in rowless[:6]))
 
 
 # ------------------------------------------------------------------ entry
+SHARE_TABLE_NAMES = {"customers": "customer", "end_markets": "end-market",
+                     "revenue_lines": "revenue"}
+
+
+def _printed_share(text):
+    m = re.match(r"^\s*(-?\d+(?:\.\d+)?)%", text or "")
+    return float(m.group(1)) if m else None
+
+
+def check_share_tables(payload, memo, errs, warns):
+    """10. The Company card's shares: worked out from the month's detail file, so they
+    add up to the whole, and every name in the file is counted exactly once. The card
+    prints revenue and end markets as a table with one row per group or line, and
+    customers as a bar with the five largest and the largest. A deal record's own
+    end-market table prints without shares, so none are asked for there."""
+    facts = ((payload.get("sections") or {}).get("deal_company") or {}).get("facts") or []
+    tables = {t.get("share"): t for t in memo.tables if t.get("share")}
+    for fact in facts:
+        s = fact.get("share") if isinstance(fact, dict) else None
+        if not isinstance(s, dict) or s.get("status") != "computed":
+            continue
+        kind = s.get("kind")
+        what = SHARE_TABLE_NAMES.get(kind, str(kind))
+        rows = s.get("rows") or []
+        leaves = [r for r in rows if r.get("type") in ("item", "other", "line")
+                  and r.get("share")]
+        total = sum(float((r["share"] or {}).get("value") or 0.0) for r in leaves)
+        if abs(total - 1.0) > 1e-6:
+            errs.append(f"the {what} share table's rows add up to {total * 100:.3f}%, "
+                        "not the whole")
+        names = list(s.get("names") or [])
+        listed = []
+        for r in leaves:
+            listed.extend(r.get("members") or [r.get("name")])
+        if sorted(listed) != sorted(names):
+            dup = sorted({n for n in listed if listed.count(n) > 1})
+            gone = sorted(set(names) - set(listed))
+            errs.append(f"the {what} share table does not list every name in the "
+                        f"month's file exactly once"
+                        + (f"; twice: {', '.join(dup[:5])}" if dup else "")
+                        + (f"; missing: {', '.join(gone[:5])}" if gone else ""))
+        table = tables.get(kind)
+        top = [r for r in rows if r.get("type") in ("group", "line")]
+        if table is None and kind == "customers" and (
+                kind in memo.share_marks or not s.get("top5")):
+            continue
+        if table is None and kind == "end_markets" and (
+                fact.get("table") or not any(r.get("share") for r in top)):
+            continue
+        if table is None:
+            errs.append(f"the {what} share table the run worked out is not on the page")
+            continue
+        body = [(row, attrs) for row, attrs in zip(table["rows"], table["row_attrs"])
+                if row and row[0].get("tag") == "td"]
+        if not any("dtot" in str(attrs.get("class") or "").split() for _, attrs in body):
+            # The card's table: the group and line rows, in the run's order. A name's
+            # description sits under it in the same cell.
+            shown = [(row[0]["text"], _printed_share(row[-1]["text"])) for row, _ in body]
+            if len(shown) != len(top) or not all(
+                    text.startswith(str(r.get("name"))) for (text, _), r in zip(shown, top)):
+                errs.append(f"the {what} share table does not list the rows the run "
+                            f"worked out: {', '.join(str(r.get('name')) for r in top[:6])}")
+                continue
+            wrong = [str(r.get("name")) for (_, v), r in zip(shown, top) if r.get("share")
+                     and (v is None or abs(v - 100 * r["share"]["value"]) > 0.0501)]
+            if wrong:
+                errs.append(f"the {what} share table prints a share the run did not work "
+                            f"out: {', '.join(wrong[:6])}")
+            continue
+        printed, seen, total_cell = [], [], None
+        for row, attrs in body:
+            cls = set(str(attrs.get("class") or "").split())
+            if "dtot" in cls:
+                total_cell = row[1]["text"] if len(row) > 1 else None
+                continue
+            if "dseg" in cls or "dund" in cls or len(row) < 2:
+                continue
+            v = _printed_share(row[1]["text"])
+            if v is not None:
+                printed.append(v)
+                seen.append(row[0]["text"])
+        if total_cell is None or _printed_share(total_cell) != 100.0:
+            errs.append(f"the {what} share table's total row does not read 100.0%")
+        if printed and abs(sum(printed) - 100.0) > 0.05 * len(printed) + 1e-9:
+            errs.append(f"the {what} share table's printed shares add up to "
+                        f"{sum(printed):.1f}%, more than rounding away from 100.0%")
+        if kind == "end_markets":
+            if sorted(seen) != sorted(names):
+                errs.append("the end-market table does not print every customer of the "
+                            "month's file exactly once")
+
+
 def validate(payload_path, memo_path, empty_boxes="warn"):
     """(errors, warnings). Errors refuse the memo; warnings are surfaced."""
     errs, warns = [], []
@@ -1351,6 +1522,7 @@ def validate(payload_path, memo_path, empty_boxes="warn"):
     check_flags(payload, memo, errs, warns)
     check_governing_basis(payload, memo, errs, warns)
     check_tabs(memo, errs, warns)
+    check_share_tables(payload, memo, errs, warns)
     return errs, warns
 
 

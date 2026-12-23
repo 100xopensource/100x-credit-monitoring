@@ -1876,6 +1876,12 @@ def compute(model, cfg, unit, borrower_name=None, config_file=None):
             notfound.append("total_debt")
             ratios_suppressed.append({"ratio": "total_debt_to_ttm_ebitda",
                                       "reason": f"configured total_debt line '{total_debt_label}' not found in model"})
+        else:
+            # The named row is the funded-debt group on its own: one component and
+            # no leases split out, so the memo's capital structure has a total to print.
+            funded_debt_meta = {"basis": "configured total_debt line",
+                                "exlease": S["total_debt"], "incl": S["total_debt"],
+                                "components": [hit[0]], "lease_components": []}
     else:
         fd = derive_funded_debt(model, unit)
         if fd and any(v not in (None, 0) for v in fd["exlease"]):
@@ -2077,7 +2083,7 @@ def compute(model, cfg, unit, borrower_name=None, config_file=None):
         add("balance_sheet", "inventory", _at(S["inventory"], li), _at(S["inventory"], li - 1),
             source_ref=refs(key_ref("inventory", latest, n_bs)), calc=bs_calc)
     if S.get("total_debt") is not None:
-        if funded_debt_meta is not None:
+        if funded_debt_meta is not None and funded_debt_meta.get("basis") != "configured total_debt line":
             debt_calc = (f"funded debt = sum of debt-tagged BS rows "
                          f"[{', '.join(funded_debt_meta['components'])}] (ex-capital-leases) "
                          f"at {latest}" + (f"; prior = {prior}" if prior else ""))
@@ -2458,7 +2464,7 @@ def compute(model, cfg, unit, borrower_name=None, config_file=None):
         trend_signal_params=_ts.get("params"),
         line_read={"income_statement": is_read, "balance_sheet": bs_read},
         liquidity=liquidity, ratios_suppressed=ratios_suppressed,
-        funded_debt=((funded_debt_meta and {"basis": "auto-aggregated funded debt (ex-capital-leases)",
+        funded_debt=((funded_debt_meta and {"basis": funded_debt_meta.get("basis") or "auto-aggregated funded debt (ex-capital-leases)",
                       "ex_leases_latest": _round(_at(funded_debt_meta["exlease"], li)),
                       "incl_leases_latest": _round(_at(funded_debt_meta["incl"], li)),
                       "components": funded_debt_meta["components"],
